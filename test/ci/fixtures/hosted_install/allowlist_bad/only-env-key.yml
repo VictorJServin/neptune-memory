@@ -1,0 +1,12 @@
+# Witness for the env-key rule
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi
+        env: {FOO: bar}

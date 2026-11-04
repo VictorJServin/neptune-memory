@@ -1,0 +1,12 @@
+# A comment line ending in a backslash
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          # note \
+          pip install foo

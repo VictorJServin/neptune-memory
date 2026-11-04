@@ -1,0 +1,11 @@
+# A runner label list
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: [self-hosted, linux]
+    steps:
+      - run: |
+          umask 022
+          echo hi

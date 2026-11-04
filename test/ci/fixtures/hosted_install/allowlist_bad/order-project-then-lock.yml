@@ -1,0 +1,12 @@
+# Pip . then the hashed lock
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          python -P -m pip install --no-deps --no-build-isolation .
+          python -P -m pip install --require-hashes --no-deps --only-binary :all: -r tests/hosted-dev.lock

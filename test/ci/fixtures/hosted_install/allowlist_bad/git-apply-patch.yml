@@ -1,0 +1,11 @@
+# A patch applied before a frozen sync
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          git apply x.patch && uv sync --frozen

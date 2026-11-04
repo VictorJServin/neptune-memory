@@ -1,0 +1,13 @@
+# An anchor and an alias
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - &s
+        run: |
+          umask 022
+          echo ok
+      - *s

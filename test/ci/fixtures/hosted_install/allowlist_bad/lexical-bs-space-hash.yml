@@ -1,0 +1,11 @@
+# An escaped space before # (bash: no comment, runs pip)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo a\ #; pip install foo

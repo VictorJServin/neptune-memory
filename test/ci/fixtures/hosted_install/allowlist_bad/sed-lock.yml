@@ -1,0 +1,11 @@
+# Uv.lock edited in place before a frozen sync
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          sed -i s/a/b/ uv.lock && uv sync --frozen

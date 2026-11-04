@@ -1,0 +1,9 @@
+# An escaped tab before #
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "umask 022\necho a\\\t#; pip install foo"

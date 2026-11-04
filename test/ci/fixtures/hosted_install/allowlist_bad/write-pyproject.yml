@@ -1,0 +1,11 @@
+# Pyproject.toml overwritten before a frozen sync
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          cat sub/pyproject.toml > pyproject.toml; uv sync --frozen

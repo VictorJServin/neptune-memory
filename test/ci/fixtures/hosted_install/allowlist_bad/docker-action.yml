@@ -1,0 +1,9 @@
+# A docker action
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker://python:3.12

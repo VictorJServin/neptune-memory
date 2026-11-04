@@ -1,0 +1,11 @@
+# An unlisted wrapper program (busybox-sh)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          busybox sh -c 'pip install foo'

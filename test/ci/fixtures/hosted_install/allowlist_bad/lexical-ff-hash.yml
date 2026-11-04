@@ -1,0 +1,9 @@
+# \f before #
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "umask 022\necho x\f# ; pip install foo"

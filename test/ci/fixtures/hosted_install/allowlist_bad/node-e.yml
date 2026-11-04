@@ -1,0 +1,11 @@
+# An interpreter running inline code (node-e)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          node -e "require('child_process').execSync('pip install foo')"

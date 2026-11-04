@@ -1,0 +1,9 @@
+# A local action (node or composite) the scan never opens
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/a

@@ -1,0 +1,11 @@
+# An unlisted wrapper program (unshare)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          unshare -r uv sync --frozen

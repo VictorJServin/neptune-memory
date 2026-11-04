@@ -1,0 +1,14 @@
+# A literal uv variable written to GITHUB_ENV
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo UV_PROJECT=sub >> $GITHUB_ENV
+      - run: |
+          umask 022
+          uv sync --frozen

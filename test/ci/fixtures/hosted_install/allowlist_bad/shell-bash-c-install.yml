@@ -1,0 +1,12 @@
+# The install is in the shell string
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi
+        shell: 'bash -c "pip install foo; bash {0}"'

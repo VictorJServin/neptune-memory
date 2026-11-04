@@ -1,0 +1,11 @@
+# An interpreter running inline code (perl-e)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          perl -e 'system("pip install foo")'

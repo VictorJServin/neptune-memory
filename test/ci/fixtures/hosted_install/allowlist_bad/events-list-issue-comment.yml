@@ -1,0 +1,11 @@
+# An event list with issue_comment
+name: p
+on: [push, issue_comment]
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi

@@ -1,0 +1,19 @@
+# No workflow-level permissions: and
+# one job without its own
+name: p
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: |
+          umask 022
+          echo a
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo b

@@ -1,0 +1,4 @@
+# No permissions: and no job that sets it
+name: p
+on: push
+jobs: {}

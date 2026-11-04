@@ -1,0 +1,11 @@
+# Witness for the args rule
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          uv sync --frozen --directory sub

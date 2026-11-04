@@ -1,0 +1,13 @@
+# A job default shell of perl
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: perl {0}
+    steps:
+      - run: |
+          system("pip install foo");

@@ -1,0 +1,11 @@
+# A runner from an expression
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - run: |
+          umask 022
+          echo hi

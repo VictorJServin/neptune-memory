@@ -1,0 +1,11 @@
+# Write-all
+name: p
+on: push
+permissions: write-all
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi

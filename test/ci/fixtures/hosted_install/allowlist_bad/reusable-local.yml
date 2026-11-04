@@ -1,0 +1,7 @@
+# A local reusable workflow
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    uses: ./.github/workflows/r.yml

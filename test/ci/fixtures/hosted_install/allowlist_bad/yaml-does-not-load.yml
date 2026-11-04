@@ -1,0 +1,3 @@
+# Text YAML cannot load is a finding
+name: p
+on: [push

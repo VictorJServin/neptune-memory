@@ -1,0 +1,11 @@
+# Eval of a command substitution
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          eval "$(ssh-agent -s)"

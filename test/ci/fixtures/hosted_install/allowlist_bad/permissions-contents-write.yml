@@ -1,0 +1,11 @@
+# Contents: write
+name: p
+on: push
+permissions: {contents: write}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi

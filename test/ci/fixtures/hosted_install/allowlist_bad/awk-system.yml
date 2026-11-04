@@ -1,0 +1,11 @@
+# An interpreter running inline code (awk-system)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          awk 'BEGIN{system("pip install foo")}'

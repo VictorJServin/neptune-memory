@@ -1,0 +1,4 @@
+This tree is a public neptune-memory tree: every file in it is public.
+The public export generates this file; do not edit it. setup.py builds
+a tree with no edition/ and no ci/ only when this file is present. The
+sdist build adds a sha256 manifest of the sdist's files to its copy.

@@ -1,0 +1,11 @@
+# Uv sync with an interpreter path
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          uv sync --frozen --python /tmp/evil/python

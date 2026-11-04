@@ -1,0 +1,11 @@
+# Uv sync --script resolves the script's inline metadata
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          uv sync --frozen --script x.py

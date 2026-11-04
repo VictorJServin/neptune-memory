@@ -1,0 +1,11 @@
+# An unlisted wrapper program (ionice)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          ionice -c3 pip install foo

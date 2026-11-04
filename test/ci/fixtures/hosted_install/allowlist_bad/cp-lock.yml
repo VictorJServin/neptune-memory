@@ -1,0 +1,11 @@
+# Uv.lock replaced at run time before a frozen sync
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          cp sub/uv.lock uv.lock && uv sync --frozen

@@ -1,0 +1,12 @@
+# A repo script as the step shell
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          uv sync --frozen
+        shell: ./tools/runner {0}

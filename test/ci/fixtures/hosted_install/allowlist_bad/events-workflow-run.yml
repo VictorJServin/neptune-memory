@@ -1,0 +1,11 @@
+# Workflow_run
+name: p
+on: {workflow_run: {workflows: [ci], types: [completed]}}
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi

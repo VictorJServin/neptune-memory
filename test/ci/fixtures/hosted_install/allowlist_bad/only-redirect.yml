@@ -1,0 +1,11 @@
+# Witness for the redirect rule
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo x > uv.toml

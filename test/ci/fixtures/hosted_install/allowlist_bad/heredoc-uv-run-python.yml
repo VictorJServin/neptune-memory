@@ -1,0 +1,13 @@
+# Python on a here-doc under uv run
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          uv run --frozen python - <<'EOF'
+          print(1)
+          EOF

@@ -1,0 +1,12 @@
+# Cd in a subshell (refused, not modelled)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          (cd docs && ls)
+          uv run --frozen pytest

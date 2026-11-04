@@ -1,0 +1,11 @@
+# An unlisted wrapper program (taskset)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          taskset 1 pip install foo

@@ -1,0 +1,11 @@
+# An unlisted wrapper program (script-c)
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          script -c 'pip install foo' /dev/null

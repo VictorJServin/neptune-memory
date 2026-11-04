@@ -1,0 +1,11 @@
+# Witness for the events rule
+name: p
+on: pull_request_target
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          echo hi

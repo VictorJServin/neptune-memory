@@ -1,0 +1,11 @@
+# Uv.lock symlinked to another lock before a frozen sync
+name: p
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          umask 022
+          ln -sf sub/uv.lock uv.lock; uv sync --frozen
