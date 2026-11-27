@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>NeptuneMemory — Wiki</title>
+<style>
+  :root {
+    --bg:#0f1419; --card:#1a2332; --nested:#0f1419; --border:#2d3748;
+    --text:#e1e8ed; --muted:#a0aec0; --meta:#4a5568;
+    --constraint:#e53e3e; --procedure:#68d391; --decision:#f6ad55; --issue:#9f7aea;
+    --link:#63b3ed;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  code { font-family:ui-monospace,Menlo,monospace; }
+
+  /* Top bar */
+  .topbar { display:flex; align-items:center; gap:14px; padding:14px 22px; border-bottom:1px solid var(--border);
+    background:linear-gradient(135deg,#1a0533 0%,#0f1419 70%); position:sticky; top:0; z-index:10; }
+  .topbar h1 { font-size:18px; margin:0; letter-spacing:-.3px; }
+  .topbar .gid { font-family:ui-monospace,Menlo,monospace; font-size:11px; color:var(--meta); }
+  .spacer { flex:1; }
+  .viewswitch { display:flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; }
+  .viewswitch a { padding:6px 16px; font-size:13px; color:var(--muted); }
+  .viewswitch a.active { background:#553c9a; color:#fff; }
+
+  /* Layout */
+  .layout { display:grid; grid-template-columns:300px 1fr; min-height:calc(100vh - 57px); }
+  .sidebar { border-right:1px solid var(--border); padding:18px 14px 60px; overflow:auto; max-height:calc(100vh - 57px); position:sticky; top:57px; }
+  .search { width:100%; background:var(--nested); border:1px solid var(--border); border-radius:8px;
+    color:var(--text); padding:8px 11px; font-size:13px; margin-bottom:16px; }
+  .sec { margin-bottom:16px; }
+  .sec-h { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); margin:0 0 6px; display:flex; gap:6px; align-items:center; }
+  .sec-h .cnt { color:var(--meta); font-weight:400; }
+  .pagelink { display:block; padding:5px 9px; border-radius:6px; font-size:13.5px; color:var(--text);
+    cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pagelink:hover { background:var(--card); }
+  .pagelink.active { background:#553c9a; color:#fff; }
+  .pagelink.constraint::before { content:"🛡️ "; } .pagelink.procedure::before { content:"📋 "; }
+  .pagelink.decision::before { content:"⚖️ "; } .pagelink.issue::before { content:"🕵️ "; }
+
+  /* Main */
+  .main { padding:32px 40px 80px; max-width:860px; }
+  .page-kind { font-size:11px; text-transform:uppercase; letter-spacing:1.2px; font-weight:700; margin-bottom:6px; }
+  .page-kind.constraint { color:var(--constraint); } .page-kind.procedure { color:var(--procedure); }
+  .page-kind.decision { color:var(--decision); } .page-kind.issue { color:var(--issue); }
+  .page-title { font-size:28px; font-weight:700; letter-spacing:-.4px; margin:0 0 8px; }
+  .page-meta { font-size:12.5px; color:var(--meta); display:flex; flex-wrap:wrap; gap:14px; margin-bottom:22px;
+    border-bottom:1px solid var(--border); padding-bottom:16px; }
+  .page-meta .ref { font-family:ui-monospace,Menlo,monospace; }
+  .page-meta .who b { color:#cbb6ff; }
+  .prose { font-size:15.5px; line-height:1.7; white-space:pre-wrap; word-break:break-word; }
+  .prose h2 { font-size:18px; margin:22px 0 8px; } .prose code { background:var(--card); padding:1px 6px; border-radius:5px; font-size:13px; }
+  .prose strong { color:#fff; }
+
+  .relbox { margin-top:30px; display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+  .relbox h3 { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); margin:0 0 8px; }
+  .wikilink { display:block; padding:7px 11px; background:var(--nested); border:1px solid var(--border);
+    border-radius:8px; margin-bottom:7px; cursor:pointer; font-size:13.5px; }
+  .wikilink:hover { border-color:var(--link); }
+  .wikilink .rel { font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--meta); }
+  .wikilink .lt { color:var(--text); }
+  .empty { color:var(--meta); font-size:13px; font-style:italic; }
+
+  .placeholder { color:var(--meta); margin-top:80px; text-align:center; font-size:15px; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>🧠 NeptuneMemory</h1>
+    <span class="gid" id="gid"></span>
+    <span class="spacer"></span>
+    <div class="viewswitch">
+      <a href="/">Cards</a>
+      <a href="/wiki" class="active">Wiki</a>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <input class="search" id="search" placeholder="Filter pages…"/>
+      <div id="toc"></div>
+    </aside>
+    <main class="main" id="main">
+      <div class="placeholder">Select a page from the left to begin browsing the graph as a wiki.</div>
+    </main>
+  </div>
+
+<script>
+const esc = s => (s==null?"":String(s)).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let INDEX = null;
+let CURRENT = null;
+
+// Minimal markdown: **bold**, `code`, blank-line paragraphs. Body is pre-wrapped.
+function mdLite(s){
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+    .replace(/`([^`]+)`/g,"<code>$1</code>");
+}
+
+async function loadIndex(){
+  let r = null;
+  try { r = await fetch("/api/wiki/index"); INDEX = await r.json(); }
+  catch(e){ INDEX = null; }
+  if (!r || !r.ok || !INDEX || INDEX.error){
+    const why = (INDEX && INDEX.error) || (r ? `HTTP ${r.status}` : "the server did not answer");
+    INDEX = {sections: []};
+    document.getElementById("toc").innerHTML =
+      `<div class="empty">Could not load the wiki: ${esc(why)}</div>`;
+    return;
+  }
+  document.getElementById("gid").textContent = INDEX.graph || "";
+  renderToc();
+  // Deep link via #kind/local
+  const h = location.hash.slice(1);
+  if (h && h.includes("/")) openPage(h);
+}
+
+function renderToc(filter){
+  const toc = document.getElementById("toc");
+  const f = (filter||"").toLowerCase();
+  toc.innerHTML = INDEX.sections.map(sec=>{
+    const pages = sec.pages.filter(p=>!f || p.title.toLowerCase().includes(f) || p.ref.toLowerCase().includes(f));
+    if (!pages.length) return "";
+    return `<div class="sec"><div class="sec-h">${sec.icon} ${esc(sec.section)} <span class="cnt">${pages.length}</span></div>`+
+      pages.map(p=>`<div class="pagelink ${esc(sec.kind)} ${CURRENT===p.ref?'active':''}" data-ref="${esc(p.ref)}" title="${esc(p.title)}">${esc(p.title)}</div>`).join("")+
+      `</div>`;
+  }).join("") || `<div class="empty">No pages match.</div>`;
+  toc.querySelectorAll(".pagelink").forEach(el=>el.onclick=()=>openPage(el.dataset.ref));
+}
+
+async function openPage(ref){
+  CURRENT = ref; location.hash = ref;
+  renderToc(document.getElementById("search").value);
+  const main = document.getElementById("main");
+  main.innerHTML = `<div class="placeholder">Loading…</div>`;
+  let r, p;
+  try {
+    r = await fetch("/api/wiki/page/"+ref);
+    p = await r.json().catch(() => ({}));
+  } catch(e){
+    main.innerHTML = `<div class="placeholder">Could not load the page: ${esc(e.message || e)}</div>`;
+    return;
+  }
+  if (r.status === 404){ main.innerHTML = `<div class="placeholder">Page not found.</div>`; return; }
+  if (!r.ok || p.error){
+    main.innerHTML = `<div class="placeholder">Could not load the page: ${esc(p.error || `HTTP ${r.status}`)}</div>`;
+    return;
+  }
+  renderPage(p);
+}
+
+function linkList(items, dir){
+  if (!items || !items.length) return `<div class="empty">None.</div>`;
+  return items.map(l=>{
+    const ref = l.ref, kind = l.target_kind || l.src_kind;
+    const label = l.title || ref;
+    return `<div class="wikilink" data-ref="${esc(ref)}">`+
+      `<span class="rel">${esc(l.rel)}${dir==='in'?' ←':' →'}</span><br>`+
+      `<span class="lt">${esc(label)}</span></div>`;
+  }).join("");
+}
+
+function renderPage(p){
+  const main = document.getElementById("main");
+  const meta = [
+    `<span class="ref">${esc(p.ref)}</span>`,
+    p.scope?`scope: ${esc(p.scope)}`:"",
+    p.status?`status: ${esc(p.status)}`:"",
+    p.author?`🤖 ${esc(p.author)}`:"",
+    p.operator?`<span class="who">on behalf of 👤 <b>${esc(p.operator)}</b></span>`:"",
+    p.modified?`updated ${esc(p.modified)}`:(p.created?`created ${esc(p.created)}`:""),
+  ].filter(Boolean).join(" · ");
+
+  main.innerHTML =
+    `<div class="page-kind ${esc(p.kind)}">${esc(p.kind)}</div>`+
+    `<h1 class="page-title">${esc(p.title)}</h1>`+
+    `<div class="page-meta">${meta}</div>`+
+    `<div class="prose">${mdLite(p.body||"")}</div>`+
+    `<div class="relbox">`+
+      `<div><h3>Links to →</h3>${linkList(p.links,'out')}</div>`+
+      `<div><h3>← Backlinks</h3>${linkList(p.backlinks,'in')}</div>`+
+    `</div>`;
+
+  main.querySelectorAll(".wikilink").forEach(el=>el.onclick=()=>openPage(el.dataset.ref));
+}
+
+document.getElementById("search").addEventListener("input", e=>renderToc(e.target.value));
+loadIndex();
+</script>
+</body>
+</html>
