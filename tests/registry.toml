@@ -785,7 +785,6 @@ baseline = "fargate"
 [[file]]
 path = "test/ci/test_count_gate.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -918,7 +917,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_workflow_policy.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -943,7 +941,7 @@ baseline = "new"
 [[file]]
 path = "test/test_000_install.py"
 lane = "H"
-shard = "nm-shard-4"
+unscheduled = "No trusted shard: it pip installs the package and its dependencies from pypi.org into a fresh venv, and trusted-lane tasks have no internet. The hosted unit-h job runs it."
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -3892,7 +3890,6 @@ baseline = "fargate"
 [[file]]
 path = "test/ci/test_codeowners.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -3928,7 +3925,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_floors_baseline.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -4013,7 +4009,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_license_headers.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -4109,7 +4104,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_public_lint.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -4121,7 +4115,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_public_account_ids.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -4133,7 +4126,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_ruleset_never_public.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -4146,7 +4138,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_key_scoping.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
@@ -4159,7 +4150,6 @@ baseline = "new"
 [[file]]
 path = "test/ci/test_hosted_scripts.py"
 lane = "H"
-shard = "nm-shard-14"
 harness = "none"
 kiro_auth = false
 supervisor = false
