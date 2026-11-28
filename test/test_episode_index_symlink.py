@@ -10,25 +10,47 @@ benign ancestor, so the daemon never started. These are pure path/guard tests â€
 no Neptune container needed. Skips when the optional `tantivy` dependency
 (episode-index extra) is absent, since daemon.py imports it at module top.
 
-Direct-run suite: exits non-zero on failure, 0 on pass or skip.
+Each case is a pytest test; the cases skip when tantivy is absent.
 """
 import os
 import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 # Test the WORKING-TREE source, not whatever neptune_memory is installed in
 # site-packages (which may lag the checkout or omit the episode-index extra).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+tantivy = daemon = None
+_IMPORT_ERROR = None
 try:
     import tantivy  # noqa: F401  (episode-index extra)
     from neptune_memory.episode_index import daemon
 except Exception as e:  # ImportError when the extra isn't installed
-    print(f"SKIP test_episode_index_symlink: {type(e).__name__}: {e}")
-    sys.exit(0)
+    _IMPORT_ERROR = f"{type(e).__name__}: {e}"
 
 _failures = []
+
+
+@pytest.fixture(autouse=True)
+def _checks():
+    """Skip without the extra; start each case with no failed checks.
+
+    Every check of a case still runs (as in the script); the case ends
+    with _assert_checks(), which fails it naming each failed check.
+    """
+    if _IMPORT_ERROR:
+        pytest.skip(f"test_episode_index_symlink: {_IMPORT_ERROR}")
+    _failures.clear()
+    yield
+    _failures.clear()
+
+
+def _assert_checks():
+    failed = list(_failures)
+    assert not failed, f"{len(failed)} FAILED: {failed}"
 
 
 def check(name, cond):
@@ -66,6 +88,7 @@ def test_paths_canonicalize_symlinked_home():
                 os.environ["NEPTUNE_MEMORY_EPISODE_INDEX_PATH"] = old_ip
             if old_ed is not None:
                 os.environ["NEPTUNE_MEMORY_EPISODE_DIR"] = old_ed
+    _assert_checks()
 
 
 def _schema():
@@ -84,6 +107,7 @@ def test_open_index_succeeds_on_a_canonical_path():
             check("open_index creates the index on a canonical path", os.path.isdir(idx_path))
         except Exception as e:
             check(f"open_index succeeds on a canonical path (got {type(e).__name__}: {e})", False)
+    _assert_checks()
 
 
 def test_open_index_refuses_symlinked_ancestor():
@@ -101,6 +125,7 @@ def test_open_index_refuses_symlinked_ancestor():
         except RuntimeError as e:
             refused = "symlink" in str(e).lower()
         check("open_index refuses a symlinked ancestor", refused)
+    _assert_checks()
 
 
 def test_open_index_refuses_symlink_at_leaf():
@@ -118,17 +143,10 @@ def test_open_index_refuses_symlink_at_leaf():
         except RuntimeError as e:
             refused = "symlink" in str(e).lower()
         check("open_index refuses a symlink at the leaf", refused)
+    _assert_checks()
 
 
 if __name__ == "__main__":
-    cases = (test_paths_canonicalize_symlinked_home,
-             test_open_index_succeeds_on_a_canonical_path,
-             test_open_index_refuses_symlinked_ancestor,
-             test_open_index_refuses_symlink_at_leaf)
-    for case in cases:
-        case()
-    if _failures:
-        print(f"\n{len(_failures)} FAILED: {_failures}")
-        sys.exit(1)
-    # R12 needs a case count; "All ... passed" alone is no evidence (T137).
-    print(f"\nAll {len(cases)} episode-index symlink tests passed.")
+    # A script run goes through pytest, so every lane runs and counts
+    # the same cases (T190).
+    sys.exit(pytest.main([__file__, "-v", "-p", "no:cacheprovider"]))

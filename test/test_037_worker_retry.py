@@ -19,21 +19,67 @@ Tests:
 
 Requires:
   NEPTUNE_GRAPH_ID, NEPTUNE_ANALYTICS_ENDPOINT_URL, AWS_DEFAULT_REGION
+
+A pytest file: collecting it needs no graph. The module fixture fails every
+case (never skips) when the endpoint or graph id is not a local test graph,
+then imports the harness and binds its names here.
 """
 import json, os, sys, subprocess, tempfile, time, shutil
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import *  # noqa: F403
+import pytest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 _BIN = Path(__file__).resolve().parent.parent / "bin"
 from _run_session import session_args  # noqa: E402  (USI 3a: claim's session)
 _WORKER_LOOP = str(_BIN / "worker-loop")
 _PROJECT_DIR = str(Path(__file__).resolve().parent.parent)
 
-# Module-level scope for TaskCreate calls
-_ret_scope = json.loads(ScopeCreate('test-scope-worker-retry', kind='project'))
-_ret_scope_id = _ret_scope['id']
+_LOCAL_HOSTS = ("://localhost", "://127.0.0.1", "://[::1]")
+
+# Module-level scope for TaskCreate calls; bound by graph_env.
+_ret_scope = _ret_scope_id = None
+
+
+# The harness names the cases use, bound by graph_env (the old star
+# import bound them at import). Declared here so ruff's F821 check sees them.
+_HARNESS_NAMES = ("Claim", "DCTERMS_IS_PART_OF", "DCTERMS_TITLE", "IRI_BASE", "MEMORY",
+    "MEMORY_STATUS", "MEMORY_TASK", "ScopeCreate", "Submit", "TaskCreate", "_raw_query")
+(Claim, DCTERMS_IS_PART_OF, DCTERMS_TITLE, IRI_BASE, MEMORY, MEMORY_STATUS, MEMORY_TASK,
+    ScopeCreate, Submit, TaskCreate, _raw_query) = (None,) * len(_HARNESS_NAMES)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def graph_env():
+    """Check the target is a local test graph, import the harness, bind its
+    names in this module (as the old star import did) and create the
+    module scope. os.environ is restored afterwards: another file may share
+    the pytest process."""
+    global _ret_scope, _ret_scope_id
+    ep = os.environ.get("NEPTUNE_ANALYTICS_ENDPOINT_URL", "")
+    if not ep or not any(h in ep for h in _LOCAL_HOSTS):
+        pytest.fail(f"test_037_worker_retry.py requires a local endpoint; got {ep!r}",
+                    pytrace=False)
+    gid = os.environ.get("NEPTUNE_GRAPH_ID", "")
+    if not gid or gid.startswith("g-"):
+        pytest.fail("NEPTUNE_GRAPH_ID must name a local test graph", pytrace=False)
+    saved = os.environ.copy()
+    import harness
+    g = globals()
+    for n in _HARNESS_NAMES:
+        g[n] = getattr(harness, n)
+    try:
+        _ret_scope = json.loads(ScopeCreate('test-scope-worker-retry', kind='project'))
+        _ret_scope_id = _ret_scope['id']
+        yield
+    finally:
+        for n in _HARNESS_NAMES:
+            g[n] = None
+        os.environ.clear()
+        os.environ.update(saved)
 
 # Worker-loop subprocesses need the AWS profile for Bedrock (embeddings in TaskGet/TaskUpdate)
 _STRIP_ENV_KEYS = []  # Don't strip anything — subprocess needs same creds as harness
@@ -243,11 +289,16 @@ def test_RET05_metrics_logged():
         env_home = tmpdir
         metrics_dir = Path(env_home) / ".local" / "share" / "neptune-memory"
         metrics_dir.mkdir(parents=True)
-        # Also need .aws/config+credentials for subprocess
+        # The subprocess's HOME is tmpdir: copy the AWS files it would read
+        # there, where this HOME has them. Credentials from the environment
+        # (the CI shard's container endpoint, or exported keys) reach it
+        # through env below either way; a per-test HOME has no ~/.aws.
         aws_dir = Path(env_home) / ".aws"
         aws_dir.mkdir()
-        shutil.copy(Path.home() / ".aws" / "credentials", aws_dir / "credentials")
-        shutil.copy(Path.home() / ".aws" / "config", aws_dir / "config")
+        for name in ("credentials", "config"):
+            src = Path.home() / ".aws" / name
+            if src.is_file():
+                shutil.copy(src, aws_dir / name)
 
         tid = _create_ready_task(title="RET05")
         cmd = _write_worker_script(tmpdir, "complete_first")
@@ -375,33 +426,7 @@ def test_RET08_legacy_task_scope_fallback():
     print("  RET08 PASS: legacy task uses scope edge fallback")
 
 
-# ---------------------------------------------------------------------------
-# Runner
-# ---------------------------------------------------------------------------
-
 if __name__ == "__main__":
-    print("=== Worker Retry Tests ===")
-    tests = [
-        test_RET01_complete_first_attempt,
-        test_RET02_complete_second_attempt,
-        test_RET03_exhaust_all_attempts,
-        test_RET04_crash_no_retry,
-        test_RET05_metrics_logged,
-        test_RET06_worker_env_vars,
-        test_RET07_tmux_env_preserved,
-        test_RET08_legacy_task_scope_fallback,
-    ]
-    passed = 0
-    failed = 0
-    for t in tests:
-        try:
-            t()
-            passed += 1
-        except Exception as e:
-            import traceback
-            print(f"  {t.__name__} FAIL: {e}")
-            traceback.print_exc()
-            failed += 1
-    print(f"\n{passed}/{passed+failed} passed")
-    if failed:
-        sys.exit(1)
+    # A script run goes through pytest, so every lane runs and counts
+    # the same cases (T190).
+    sys.exit(pytest.main([__file__, "-v", "-p", "no:cacheprovider"]))

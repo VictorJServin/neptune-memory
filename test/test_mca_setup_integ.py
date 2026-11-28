@@ -15,6 +15,10 @@
              installed procedure file, with MCA on and enough staged turns
 
 Requires: NEPTUNE_GRAPH_ID, NEPTUNE_ANALYTICS_ENDPOINT_URL, AWS_DEFAULT_REGION
+
+A pytest file: collecting it needs no graph. The module fixture fails every
+case (never skips) when the endpoint or graph id is not a local test graph,
+then imports the harness and binds its names here.
 """
 import json
 import os
@@ -24,8 +28,11 @@ import sys
 import tempfile
 import threading
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import *  # noqa: F401,F403
+import pytest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 from neptune_memory import global_procedures as gp
 from neptune_memory.mca import stage_episode
@@ -33,6 +40,39 @@ from neptune_memory.mca import stage_episode
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GRAPH_ID = os.environ.get("NEPTUNE_GRAPH_ID", "local")
 SESSION = "http://aws.amazon.com/neptune/memory/vocab#Session"
+_LOCAL_HOSTS = ("://localhost", "://127.0.0.1", "://[::1]")
+
+
+# The harness names the cases use, bound by graph_env (the old star
+# import bound them at import). Declared here so ruff's F821 check sees them.
+_HARNESS_NAMES = ("ScopeCreate", "TaskGet", "_preamble", "_server")
+(ScopeCreate, TaskGet, _preamble, _server) = (None,) * len(_HARNESS_NAMES)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def graph_env():
+    """Check the target is a local test graph, import the harness and bind
+    its names in this module (as the old star import did). os.environ is
+    restored afterwards: another file may share the pytest process."""
+    ep = os.environ.get("NEPTUNE_ANALYTICS_ENDPOINT_URL", "")
+    if not ep or not any(h in ep for h in _LOCAL_HOSTS):
+        pytest.fail(f"test_mca_setup_integ.py requires a local endpoint; got {ep!r}",
+                    pytrace=False)
+    gid = os.environ.get("NEPTUNE_GRAPH_ID", "")
+    if not gid or gid.startswith("g-"):
+        pytest.fail("NEPTUNE_GRAPH_ID must name a local test graph", pytrace=False)
+    saved = os.environ.copy()
+    import harness
+    g = globals()
+    for n in _HARNESS_NAMES:
+        g[n] = getattr(harness, n)
+    try:
+        yield
+    finally:
+        for n in _HARNESS_NAMES:
+            g[n] = None
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 def _env(home):
@@ -186,24 +226,6 @@ def test_SU_INT_06_deployed_stop_hook_submits_critic_task():
 
 
 if __name__ == "__main__":
-    tests = [
-        test_SU_INT_01_02_install_then_current,
-        test_SU_INT_03_concurrent_setups,
-        test_SU_INT_04_edited_file_is_replaced,
-        test_SU_INT_05_install_creates_no_session,
-        test_SU_INT_06_deployed_stop_hook_submits_critic_task,
-    ]
-    passed = failed = 0
-    for t in tests:
-        try:
-            t()
-            print(f"  ✓ {t.__name__}")
-            passed += 1
-        except Exception as e:
-            import traceback
-            print(f"  ✗ {t.__name__}: {e}")
-            traceback.print_exc()
-            failed += 1
-    print(f"\n{passed}/{passed + failed} passed")
-    if failed:
-        sys.exit(1)
+    # A script run goes through pytest, so every lane runs and counts
+    # the same cases (T190).
+    sys.exit(pytest.main([__file__, "-v", "-p", "no:cacheprovider"]))
