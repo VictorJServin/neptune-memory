@@ -2569,6 +2569,7 @@ superseded_by = [
 
 [[file]]
 path = "test/test_procedure_run_integ_pipeline.py"
+floor_reason = "The script has 5 harness cases, which the trusted shard counts; the Fargate baseline recorded 7 for this file (run 2026-11-29.1 ran 5, PR01 failed)"
 lane = "T"
 shard = "nm-shard-9a"
 harness = "kiro-cli"
@@ -2583,6 +2584,7 @@ baseline = "fargate"
 
 [[file]]
 path = "test/test_procedure_run_integ_pr18.py"
+floor_reason = "The script has 1 harness case, which the trusted shard counts; the Fargate baseline recorded 3 for this file (run 2026-11-29.1 executed 1)"
 lane = "T"
 shard = "nm-shard-9c1"
 harness = "kiro-cli"
@@ -2597,6 +2599,7 @@ baseline = "fargate"
 
 [[file]]
 path = "test/test_procedure_run_integ_pr19.py"
+floor_reason = "The script has 1 harness case, which the trusted shard counts; the Fargate baseline recorded 3 for this file (run 2026-11-29.1 executed 1)"
 lane = "T"
 shard = "nm-shard-9c2"
 harness = "kiro-cli"
@@ -2611,6 +2614,7 @@ baseline = "fargate"
 
 [[file]]
 path = "test/test_procedure_run_integ_pr20.py"
+floor_reason = "The script has 1 harness case, which the trusted shard counts; the Fargate baseline recorded 3 for this file (run 2026-11-29.1 executed 1)"
 lane = "T"
 shard = "nm-shard-9c3"
 harness = "kiro-cli"
@@ -2639,6 +2643,7 @@ baseline = "fargate"
 
 [[file]]
 path = "test/test_procedure_run_integ_scope.py"
+floor_reason = "The script has 4 harness cases, which the trusted shard counts; the Fargate baseline recorded 6 for this file (run 2026-11-29.1 executed 4)"
 lane = "T"
 shard = "nm-shard-9b"
 harness = "kiro-cli"
@@ -3638,7 +3643,7 @@ needs_kirocrew = false
 needs_neptune = true
 engine_image = "ENGINE_IMAGE_DIGEST"
 embedding_source = "bedrock-titan-v2"
-floor_reason = "hosted part only: the state-dir ownership case chowns to another uid and needs root, which the hosted runner is not; it runs on the trusted shard, which keeps the whole-file floor"
+floor_reason = "the state-dir ownership case (test_state_dir_not_owned) chowns to another uid and needs root; neither the hosted runner nor a trusted shard (which runs the tests as an unprivileged user) is root, so it skips on both; only the Fargate baseline ran it as root"
 baseline = "fargate"
 
 [[file]]
