@@ -431,8 +431,6 @@ baseline = "static"
 [[file]]
 path = "integrations/kirocrew/test/test_e2e_isolated.py"
 lane = "H?"
-shard = "nm-shard-8b"
-via = "test/test_kirocrew_suite.py"
 harness = "kirocrew"
 kiro_auth = false
 supervisor = false
@@ -442,11 +440,13 @@ needs_neptune = true
 floor_reason = "7 bootstrap CLI cases moved to the internal edition (E6)"
 baseline = "static"
 
+[file.disposition]
+kind = "parked"
+reason = "host-only: every case needs NM_KIROCREW_MIRROR, a KiroCrew checkout with a built .venv, and the module skips without it. The trusted-lane image has no such checkout, and building its venv there needs KiroCrew's dependencies from a package mirror the lane does not have yet. Run it on a dev host with a KiroCrew checkout."
+
 [[file]]
 path = "integrations/kirocrew/test/test_hook_swap_safety.py"
 lane = "H?"
-shard = "nm-shard-8b"
-via = "test/test_kirocrew_suite.py"
 harness = "kirocrew"
 kiro_auth = false
 supervisor = false
@@ -454,6 +454,10 @@ needs_claude = false
 needs_kirocrew = true
 needs_neptune = true
 baseline = "static"
+
+[file.disposition]
+kind = "parked"
+reason = "host-only: its real-store case imports kiro_crew.hooks, and importing kiro_crew needs croniter, cron-descriptor, pytz and aiohttp, none of which is in the trusted lane's locked dependency set. Provisioning them is a separate lock change. Run it on a dev host with a KiroCrew checkout."
 
 [[file]]
 path = "integrations/kirocrew/test/test_kirocrew_app.py"
@@ -485,8 +489,6 @@ baseline = "static"
 [[file]]
 path = "integrations/kirocrew/test/test_manifest.py"
 lane = "H?"
-shard = "nm-shard-8b"
-via = "test/test_kirocrew_suite.py"
 harness = "kirocrew"
 kiro_auth = false
 supervisor = false
@@ -495,6 +497,10 @@ needs_kirocrew = true
 needs_neptune = true
 floor_reason = "24 project-bootstrap cases moved to the internal edition (E6)"
 baseline = "static"
+
+[file.disposition]
+kind = "parked"
+reason = "host-only: its gateway-validator case runs an interpreter that imports kiro_crew (NM_KIROCREW_PYTHON), and importing kiro_crew needs croniter, cron-descriptor, pytz and aiohttp, none of which is in the trusted lane's locked dependency set. Provisioning them is a separate lock change. Run it on a dev host with a KiroCrew checkout."
 
 [[file]]
 path = "integrations/kirocrew/test/test_public_install_path.py"
@@ -2214,7 +2220,7 @@ baseline = "fargate"
 
 [[file]]
 path = "test/test_kirocrew_suite.py"
-lane = "H?"
+lane = "H"
 shard = "nm-shard-8b"
 harness = "kirocrew"
 kiro_auth = false
@@ -2222,7 +2228,7 @@ supervisor = false
 needs_claude = false
 needs_kirocrew = true
 needs_neptune = true
-floor_reason = "the Fargate-baseline floor (1383) is above what the wrapper can execute: it runs only its 26 via members, whose floors sum to 1194 at 05d789f2, and 1192 after test_mcp_servers (115 -> 114) and test_mcp_catalog_detect (80 -> 79) are lowered here for their unconditional skips (1194 - 1 - 1 = 1192); trusted-lane run 2026-11-30.2 executed 1148 = 1194 - 36 (test_e2e_isolated) - 1 (test_manifest) - 1 (test_hook_swap_safety) - 1 - 1 (the two skips) - 6 (test_ui_page); no case was removed by this change"
+floor_reason = "the floor is the sum of the via members' floors; three files are parked and are no longer via members: integrations/kirocrew/test/test_e2e_isolated.py (36; it needs NM_KIROCREW_MIRROR, which the trusted lane lacks), test_manifest.py (55) and test_hook_swap_safety.py (15) (each has a case that imports kiro_crew, whose dependencies croniter, cron-descriptor, pytz and aiohttp are not in the lane's locked set). The sum drops from 1192 (26 members) to 1086 (23 members): 1192 - 36 - 55 - 15 = 1086. The wrapper still runs the whole directory, where the parked files add their executed cases on top of the floor; no case was removed"
 baseline = "fargate"
 
 # Host requirement (T162): 10 cases need flock(1) from util-linux (the tmux
