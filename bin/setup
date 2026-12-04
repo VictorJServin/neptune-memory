@@ -25,6 +25,7 @@ if sys.version_info < MIN_VERSION:
 
 SELF_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SELF_DIR)
+sys.path.insert(0, PROJECT_DIR)
 MCP_SERVER = os.path.join(SELF_DIR, "mcp-server")
 API_GUIDE = os.path.join(PROJECT_DIR, "neptune_memory", "MCP_API_GUIDE.md")
 SERVER_NAME = "neptune-memory"
@@ -1390,6 +1391,7 @@ def _bootstrap_graph_and_s3(graph_id, region="us-east-1", check=True, strict=Fal
         info(f"Embedding model: {result['embedding_model']}")
     except RuntimeError as e:
         fail(str(e))
+        raise
     except Exception as e:
         (fail if strict else warn)(f"Bootstrap failed: {e}")
     # The README documents NEPTUNE_MEMORY_S3_BUCKET as the override, and the
@@ -1683,7 +1685,9 @@ def _claude_hook_env_prefix(mcp_env):
     owner records (neptune_memory/tmux_pane.py).
     """
     keys = ("NEPTUNE_GRAPH_ID", "AWS_PROFILE", "AWS_DEFAULT_REGION",
-            "NEPTUNE_ANALYTICS_ENDPOINT_URL", "NEPTUNE_MEMORY_AGENT_NAME")
+            "NEPTUNE_ANALYTICS_ENDPOINT_URL", "NEPTUNE_MEMORY_AGENT_NAME",
+            "NEPTUNE_MEMORY_EMBEDDING_CONFIG", "NEPTUNE_MEMORY_OLLAMA_URL",
+            "NEPTUNE_MEMORY_OLLAMA_NUM_GPU")
     baked = [f"{k}={shlex.quote(str(mcp_env[k]))}" for k in keys if mcp_env.get(k)]
     return " ".join(baked + ["NEPTUNE_MEMORY_CLIENT=claude-code",
                              "NEPTUNE_MEMORY_AGENT=claude-code",
@@ -1985,6 +1989,8 @@ def _claude_mcp_config(deployed_server, graph_id, region, profile=None, endpoint
             env["AWS_EC2_METADATA_DISABLED"] = "true"
     if endpoint:
         env["NEPTUNE_ANALYTICS_ENDPOINT_URL"] = endpoint
+    from neptune_memory.embedding_setup import runtime_environment
+    env.update(runtime_environment())
     return {"command": sys.executable, "args": [deployed_server], "env": env}
 
 
@@ -2571,7 +2577,8 @@ def _read_json_or_none(path):
 
 
 def install(target_dir, graph_id=None, region="us-east-1", slack_bridge=False, no_supervisor=False, global_steering=False,
-            print_launch=True, graph_checked=False, agent_config_only=False):
+            print_launch=True, graph_checked=False, agent_config_only=False,
+            embedding_provider=None, embedding_config=None, choose_embedding_provider=False):
     """Deploy NeptuneMemory and create agent configs.
 
     Copies the NeptuneMemory package into <target_dir>/neptune-memory/
@@ -2586,6 +2593,9 @@ def install(target_dir, graph_id=None, region="us-east-1", slack_bridge=False, n
     shards, which bootstrap the graph themselves and must not write the host.
     """
     target_dir = os.path.abspath(target_dir)  # absolute paths in configs
+    from neptune_memory.embedding_setup import install_config, runtime_environment
+    install_config(target_dir, embedding_provider, embedding_config,
+                   interactive=choose_embedding_provider)
     agent_dir = os.path.join(target_dir, '.kiro', 'agents')
     agent_path = os.path.join(agent_dir, f'{AGENT_NAME}.json')
     os.makedirs(agent_dir, exist_ok=True)
@@ -2619,7 +2629,7 @@ def install(target_dir, graph_id=None, region="us-east-1", slack_bridge=False, n
     # kiro-cli >=2.26 no longer inherits shell env to MCP server subprocesses —
     # only the agent config mcpServers.env block is passed. All env vars the
     # MCP server needs must be written here.
-    env = {}
+    env = runtime_environment()
     if graph_id:
         env["NEPTUNE_GRAPH_ID"] = graph_id
     ep_url = os.environ.get("NEPTUNE_ANALYTICS_ENDPOINT_URL")
@@ -2891,6 +2901,10 @@ def install(target_dir, graph_id=None, region="us-east-1", slack_bridge=False, n
                 srv_env.pop("AWS_EC2_METADATA_DISABLED", None)
                 changed = True
             agent_name = os.environ.get("NEPTUNE_MEMORY_AGENT_NAME")
+            for key, value in runtime_environment().items():
+                if srv_env.get(key) != value:
+                    srv_env[key] = value
+                    changed = True
             if agent_name and srv_env.get("NEPTUNE_MEMORY_AGENT_NAME") != agent_name:
                 srv_env["NEPTUNE_MEMORY_AGENT_NAME"] = agent_name
                 changed = True
@@ -5458,6 +5472,10 @@ if __name__ == "__main__":
                         "`neptune-memory setup`, "
                         "which binds harnesses itself. Unlike a full install it never exits "
                         "early: it finishes, then exits 1 if anything failed")
+    p.add_argument("--embedding-provider", help="titan, nova, ollama, or an installed embedding plugin")
+    p.add_argument("--embedding-config", help="Shared provider JSON configuration")
+    p.add_argument("--choose-embedding-provider", action="store_true",
+                   help="Interactively select an embedding provider during installation")
     p.add_argument("--target-type", action="append", choices=TARGET_TYPES,
                    help="Agent platform to configure; give it once per platform, "
                         "for example --target-type kiro --target-type claude. "
@@ -5520,6 +5538,10 @@ if __name__ == "__main__":
         if not graph_id:
             fail("Set NEPTUNE_GRAPH_ID or pass --graph-id")
             sys.exit(1)
+        if args.embedding_provider or args.embedding_config or args.choose_embedding_provider:
+            from neptune_memory.embedding_setup import install_config
+            install_config(args.target, args.embedding_provider, args.embedding_config,
+                           interactive=args.choose_embedding_provider)
         _bootstrap_graph_and_s3(graph_id, region=args.region, strict=True)
         _install_global_procedures()
         _ensure_cloudwatch_logs(region=args.region)
@@ -5596,14 +5618,18 @@ if __name__ == "__main__":
         if args.agent_config_only:
             install(args.target, graph_id=graph_id, region=args.region,
                     graph_checked=True, slack_bridge=False, no_supervisor=True,
-                    print_launch=False, agent_config_only=True)
+                    print_launch=False, agent_config_only=True,
+                    embedding_provider=args.embedding_provider, embedding_config=args.embedding_config,
+                    choose_embedding_provider=args.choose_embedding_provider)
             sys.exit(0)
         kiro_written = install(args.target, graph_id=graph_id, region=args.region,
                                graph_checked=True,
                                slack_bridge=slack_bridge,
                                no_supervisor=args.no_supervisor,
                                global_steering=args.global_agents,
-                               print_launch="kiro" in targets)
+                               print_launch="kiro" in targets,
+                               embedding_provider=args.embedding_provider, embedding_config=args.embedding_config,
+                               choose_embedding_provider=args.choose_embedding_provider)
         if args.global_agents:
             _global_names = _install_global_agents(args.target)
             _skills, _steering = _install_global_skills_and_steering(args.target)
