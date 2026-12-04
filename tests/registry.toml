@@ -429,6 +429,19 @@ needs_neptune = true
 baseline = "static"
 
 [[file]]
+path = "integrations/kirocrew/test/test_control_center_delegation.py"
+lane = "H"
+unscheduled = "No trusted shard yet: its cases build temporary git repositories with the git CLI, and trusted-lane tasks run an export tree with no .git that is not checked for git yet. The hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 32
+baseline = "new"
+
+[[file]]
 path = "integrations/kirocrew/test/test_e2e_isolated.py"
 lane = "H?"
 harness = "kirocrew"
@@ -1667,6 +1680,275 @@ engine_image = "ENGINE_IMAGE_DIGEST"
 embedding_source = "bedrock-titan-v2"
 baseline = "fargate"
 
+[[file]]
+path = "test/test_control_autobind.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 55
+baseline = "new"
+
+[[file]]
+path = "test/test_control_core.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 108
+baseline = "new"
+
+[[file]]
+path = "test/test_control_core_hardening.py"
+lane = "H/T"
+unscheduled = "No trusted shard yet. Its macOS-only cases (shared-root spellings, a case-insensitive filesystem) and the cases that need a checkout with its own .venv skip on the hosted Linux runner; the hosted unit-h job runs the rest, held to hosted_min_executed."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 189
+hosted_min_executed = 177
+baseline = "new"
+
+[[file]]
+path = "test/test_control_daemon.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 83
+baseline = "new"
+
+[[file]]
+path = "test/test_control_doctor.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 21
+baseline = "new"
+
+[[file]]
+path = "test/test_control_harness_claude.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 69
+baseline = "new"
+
+[[file]]
+path = "test/test_control_harness_hardening.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 43
+baseline = "new"
+
+[[file]]
+path = "test/test_control_harness_kiro.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 97
+baseline = "new"
+
+[[file]]
+path = "test/test_control_harness_others.py"
+lane = "H/T"
+unscheduled = "No trusted shard yet. Its case that needs a checkout with its own .venv skips on the hosted runner; the hosted unit-h job runs the rest, held to hosted_min_executed."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 58
+hosted_min_executed = 57
+baseline = "new"
+
+[[file]]
+path = "test/test_control_integ_claude_code.py"
+lane = "H?"
+harness = "claude-code"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = true
+min_executed = 2
+baseline = "new"
+
+[file.disposition]
+kind = "parked"
+reason = "host-only: needs a checkout with its own .venv (neptune-memory setup); the trusted-lane export tree runs its dependencies from PYTHONPATH and has none, so `neptune-memory mcp serve` cannot start there. Run it on a dev host with a logged-in Claude Code after `bin/neptune-memory setup`."
+
+[[file]]
+path = "test/test_control_integ_kiro_cli.py"
+lane = "H?"
+harness = "kiro-cli"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = true
+min_executed = 2
+baseline = "new"
+
+[file.disposition]
+kind = "parked"
+reason = "host-only: needs a checkout with its own .venv (neptune-memory setup); the trusted-lane export tree runs its dependencies from PYTHONPATH and has none, so `neptune-memory mcp serve` cannot start there. Run it on a dev host with a logged-in kiro-cli after `bin/neptune-memory setup`."
+
+[[file]]
+path = "test/test_control_mcp.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 183
+baseline = "new"
+
+[[file]]
+path = "test/test_control_ops_hardening.py"
+lane = "H"
+unscheduled = "No trusted shard yet: its cases build temporary git repositories with the git CLI, and trusted-lane tasks run an export tree with no .git that is not checked for git yet. The hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 88
+baseline = "new"
+
+[[file]]
+path = "test/test_control_services.py"
+lane = "H/T"
+unscheduled = "No trusted shard yet. Its macOS-only case (the launchd unit path) skips on the hosted Linux runner; the hosted unit-h job runs the rest, held to hosted_min_executed."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 53
+hosted_min_executed = 52
+baseline = "new"
+
+[[file]]
+path = "test/test_control_setup.py"
+lane = "H"
+unscheduled = "No trusted shard yet: its cases build temporary git repositories with the git CLI, and trusted-lane tasks run an export tree with no .git that is not checked for git yet. The hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 67
+baseline = "new"
+
+[[file]]
+path = "test/test_control_status.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 14
+baseline = "new"
+
+[[file]]
+path = "test/test_control_tool_hooks.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 15
+baseline = "new"
+
+[[file]]
+path = "test/test_control_update.py"
+lane = "H"
+unscheduled = "No trusted shard yet: its cases build temporary git repositories with the git CLI, and trusted-lane tasks run an export tree with no .git that is not checked for git yet. The hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 151
+baseline = "new"
+
+[[file]]
+path = "test/test_control_update_refresh.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp HOMEs, fake harness CLIs), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 28
+baseline = "new"
+
+[[file]]
+path = "test/test_control_workeragent.py"
+lane = "H"
+unscheduled = "No trusted shard yet: some cases build temporary git repositories with the git CLI, and trusted-lane tasks run an export tree with no .git that is not checked for git yet. The hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 30
+baseline = "new"
+
 # Host requirements (T162): two cases (isolation after _invalidate_clients,
 # _invalidate_clients preserves _graph_id) query the local engine on
 # localhost:9876 with AWS credentials the SDK can find (needs_neptune); they
@@ -2161,7 +2443,7 @@ supervisor = false
 needs_claude = false
 needs_kirocrew = true
 needs_neptune = true
-min_executed = 40
+min_executed = 45
 baseline = "new"
 
 [[file]]
@@ -3182,6 +3464,19 @@ needs_claude = false
 needs_kirocrew = true
 needs_neptune = true
 baseline = "fargate"
+
+[[file]]
+path = "test/test_state_trust.py"
+lane = "H"
+unscheduled = "No trusted shard yet: it needs no graph, harness or cloud resource (temp dirs and a local git repo), and the hosted unit-h job runs it."
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 29
+baseline = "new"
 
 [[file]]
 path = "test/test_steering.py"
