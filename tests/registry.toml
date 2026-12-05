@@ -3427,7 +3427,7 @@ needs_claude = false
 needs_kirocrew = true
 needs_neptune = true
 baseline = "new"
-min_executed = 47
+min_executed = 63
 
 [[file]]
 path = "test/test_setup_tool_grants.py"

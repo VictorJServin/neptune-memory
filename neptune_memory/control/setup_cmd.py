@@ -285,6 +285,52 @@ def step_bootstrap(root, alias: str, *, yes: bool) -> bool:
     return True
 
 
+def step_embeddings(args, alias: str) -> bool:
+    """Persist provider settings per graph before bootstrap or harness binding."""
+    from neptune_memory.embedding_providers import CONFIG_ENV, EmbeddingError
+    from neptune_memory.embedding_setup import select_config, write_config
+
+    provider = getattr(args, "embedding_provider", None)
+    source = getattr(args, "embedding_config", None)
+    interactive = getattr(args, "choose_embedding_provider", False)
+    entry = registry.validate_entry(registry.load()["graphs"][alias])
+    previous = entry.get("embedding_env", {})
+    # Re-running setup must keep this graph's saved choice, even from a shell
+    # currently exporting another graph's provider configuration.
+    source = source or previous.get(CONFIG_ENV) or os.environ.get(CONFIG_ENV)
+    if not source and not provider and not interactive:
+        return True
+    try:
+        config = select_config(provider, source, interactive=interactive)
+        if previous:
+            # Refuse switching an existing pin, including if setup's managed
+            # copy has been moved. Graph bootstrap adds the shared-state guard.
+            from neptune_memory.embedding_providers import create_provider, read_config
+            if create_provider(read_config(previous[CONFIG_ENV])).identity != create_provider(config).identity:
+                raise EmbeddingError("Existing graph configuration selects another vector space; coordinate a migration")
+        destination = paths.control_dir() / "embeddings" / entry["graph_id"] / "embedding-config.json"
+        path = write_config(destination, config)
+        settings = {CONFIG_ENV: str(path)}
+        for key in ("NEPTUNE_MEMORY_OLLAMA_URL", "NEPTUNE_MEMORY_OLLAMA_NUM_GPU"):
+            value = previous.get(key) or os.environ.get(key)
+            if value:
+                settings[key] = value
+        settings = registry.validate_embedding_env(settings)
+
+        def save(data):
+            current = data["graphs"][alias]
+            if current["graph_id"] != entry["graph_id"] or current.get("embedding_env", {}) != previous:
+                raise registry.RegistryError("Graph registration changed during embedding setup; re-run setup")
+            current["embedding_env"] = settings
+
+        registry.mutate(save)
+    except (EmbeddingError, ValueError, OSError) as exc:
+        output.error(f"embedding setup failed: {exc}")
+        return False
+    _say(f"  embedding provider: {config['provider']} ({path})")
+    return True
+
+
 def _say_notable(name: str, changes) -> None:
     from .harness import notable_changes
 
@@ -558,6 +604,8 @@ def cmd_setup(args) -> int:
     if not alias:
         return EX_CONFIG
     _say_region(args, alias)
+    if not step_embeddings(args, alias):
+        return EX_CONFIG
     _say("3/6 graph bootstrap")
     if args.no_bootstrap:
         _say("  skipped (--no-bootstrap)")
@@ -624,6 +672,10 @@ def register(sub, mcp_sub) -> None:
     p.add_argument("--replace", action="store_true", help="repoint an alias that is registered to another graph")
     p.add_argument("--no-verify", action="store_true", help="skip reachability checks")
     p.add_argument("--no-bootstrap", action="store_true", help="skip the graph bootstrap")
+    p.add_argument("--embedding-provider", help="titan, nova, ollama, or an installed embedding plugin")
+    p.add_argument("--embedding-config", help="shared provider JSON configuration (copied per graph)")
+    p.add_argument("--choose-embedding-provider", action="store_true",
+                   help="interactively select the graph's embedding provider")
     p.add_argument("--harness", action="append", help="bind only this harness (repeatable)")
     p.add_argument("--all-harnesses", action="store_true",
                    help="also bind detected harnesses that are never auto-bound (tmux)")

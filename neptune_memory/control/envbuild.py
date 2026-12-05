@@ -88,6 +88,9 @@ _IDENTITY_VARS = (
 #: is removed rather than passed on.
 SESSION_ENV = ("NEPTUNE_MEMORY_SESSION_ID",)
 
+_EMBEDDING_VARS = ("NEPTUNE_MEMORY_EMBEDDING_CONFIG", "NEPTUNE_MEMORY_EMBEDDING_MODEL",
+                   "NEPTUNE_MEMORY_OLLAMA_URL", "NEPTUNE_MEMORY_OLLAMA_NUM_GPU")
+
 _AGENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -185,6 +188,20 @@ def build(entry: dict, *, base: dict | None = None, purpose: str = "mcp",
 
     if entry.get("passthrough"):
         _passthrough_hygiene(env, entry.get("registry_entry") or {})
+
+    # Graph selection must also select its vector space. An unconfigured
+    # registry graph uses the legacy default, never another graph's shell pin.
+    # Worker passthrough keeps an explicit caller pin; otherwise it inherits
+    # the registered graph's settings as a normal launcher does.
+    registered = (entry.get("registry_entry") or {}) if entry.get("passthrough") else entry
+    if not entry.get("passthrough") or not env.get("NEPTUNE_MEMORY_EMBEDDING_CONFIG"):
+        from .registry import validate_embedding_env
+
+        settings = validate_embedding_env(registered.get("embedding_env", {}))
+        if not entry.get("passthrough") or settings:
+            for key in _EMBEDDING_VARS:
+                env.pop(key, None)
+            env.update(settings)
 
     if not entry.get("passthrough"):
         for key in _IDENTITY_VARS:

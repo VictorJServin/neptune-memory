@@ -331,6 +331,7 @@ def _embed_with(side_effect):
     sleeps = []
     try:
         with patch.object(_g, "_get_bedrock", return_value=mock_bedrock), \
+             patch.object(_g, "_raw_query", return_value=[{"model": _g.DEFAULT_EMBEDDING_MODEL}]), \
              patch.object(_g.time, "sleep", side_effect=sleeps.append):
             try:
                 out = _embed("test text")
@@ -348,13 +349,13 @@ def _bedrock_err(code):
 
 def _ok_body():
     import json as _json, io
-    return {"body": io.BytesIO(_json.dumps({"embedding": [0.1, 0.2]}).encode())}
+    return {"body": io.BytesIO(_json.dumps({"embedding": [0.1] * 1024}).encode())}
 
 def test_embed_transient_retry_then_success():
     """ModelErrorException and ThrottlingException are retried with backoff."""
     out, calls, sleeps = _embed_with(
         [_bedrock_err("ModelErrorException"), _bedrock_err("ThrottlingException"), _ok_body()])
-    assert out == [0.1, 0.2], f"expected the embedding, got {out!r}"
+    assert out == [0.1] * 1024, f"expected the embedding, got {out!r}"
     assert calls == 3, f"expected 3 calls, got {calls}"
     assert len(sleeps) == 2 and sleeps[0] < sleeps[1], f"expected growing backoff, got {sleeps}"
 

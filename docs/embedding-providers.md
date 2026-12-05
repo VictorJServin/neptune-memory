@@ -7,6 +7,26 @@ V2. The graph and S3 Vectors index currently require **1024 dimensions**.
 
 ## Choose during installation
 
+The global control center supports the same provider selection:
+
+```sh
+neptune-memory setup --graph-id YOUR_GRAPH_ID --embedding-provider ollama \
+  --embedding-config /path/to/shared-embedding.json
+```
+
+It copies the configuration into `~/.neptune-memory/embeddings/<graph-id>/` (or
+`NEPTUNE_MEMORY_CONTROL_DIR/embeddings/<graph-id>/`) and records its absolute path
+plus the local Ollama URL/GPU settings with that graph. MCP, hook and worker
+launches reuse the saved settings after a restart, without relying on a GUI
+client inheriting shell variables. Reinstall preserves the saved choice and
+refuses a different vector space. Selecting another registered graph removes
+the previous graph's inherited embedding settings. Worker passthrough retains
+an explicitly supplied configuration.
+Importing an existing `bin/setup` Kiro agent or exported graph environment also
+preserves its provider settings; malformed pins are reported instead of dropped.
+
+The direct workspace installer remains available:
+
 For a new graph, select Titan explicitly:
 
 ```sh

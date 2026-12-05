@@ -148,7 +148,39 @@ def validate_entry(entry: object) -> dict:
         raise RegistryError(f"invalid episode_storage {storage!r} (one of {', '.join(STORAGE_MODES)})")
     clean["episode_storage"] = storage
     clean["supervisor"] = bool(clean.get("supervisor", True))
+    if "embedding_env" in clean:
+        clean["embedding_env"] = validate_embedding_env(clean["embedding_env"])
     return clean
+
+
+def validate_embedding_env(value: object) -> dict:
+    """Only non-secret embedding settings may be persisted for a graph."""
+    from urllib.parse import urlsplit
+
+    config_key = "NEPTUNE_MEMORY_EMBEDDING_CONFIG"
+    url_key = "NEPTUNE_MEMORY_OLLAMA_URL"
+    gpu_key = "NEPTUNE_MEMORY_OLLAMA_NUM_GPU"
+    if not isinstance(value, dict) or set(value) - {config_key, url_key, gpu_key}:
+        raise RegistryError("embedding_env contains unsupported settings")
+    if not value:
+        return {}
+    if any(not isinstance(v, str) or not v or any(c in v for c in "\r\n\0") for v in value.values()):
+        raise RegistryError("embedding_env values must be nonempty strings without control characters")
+    if config_key not in value or not os.path.isabs(value[config_key]):
+        raise RegistryError("embedding_env requires an absolute embedding configuration path")
+    if url_key in value:
+        try:
+            parts = urlsplit(value[url_key])
+            valid = (parts.scheme == "http" and parts.hostname in (*_LOCAL_HOSTS, "host.docker.internal")
+                     and "@" not in parts.netloc and parts.path in ("", "/")
+                     and not parts.query and not parts.fragment and parts.port is not None)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise RegistryError("embedding_env Ollama URL must name a local HTTP endpoint with a port")
+    if gpu_key in value and not re.fullmatch(r"-?\d+", value[gpu_key]):
+        raise RegistryError("embedding_env GPU count must be an integer")
+    return dict(value)
 
 
 def validate_scope(scope: object) -> str:

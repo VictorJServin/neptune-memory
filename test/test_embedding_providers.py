@@ -21,6 +21,9 @@ from neptune_memory.local_embeddings import LocalEmbedder, LocalEmbeddingError
 def clean_env(monkeypatch):
     for name in (ep.CONFIG_ENV, "NEPTUNE_MEMORY_EMBEDDING_MODEL", "NEPTUNE_MEMORY_OLLAMA_URL",
                  "NEPTUNE_MEMORY_OLLAMA_NUM_GPU"):
+        # Record an originally absent variable too: install_config writes
+        # os.environ directly, and its test must not leak a pin to other suites.
+        monkeypatch.setenv(name, "")
         monkeypatch.delenv(name, raising=False)
 
 
@@ -312,3 +315,121 @@ def test_claude_config_and_hooks_receive_provider(tmp_path, qwen, monkeypatch):
     config = module._claude_mcp_config("/deployment/bin/mcp-server", "test-graph", "us-east-1")
     assert config["env"][ep.CONFIG_ENV] == path
     assert ep.CONFIG_ENV in module._claude_hook_env_prefix(config["env"])
+
+
+def test_control_setup_persists_provider_for_fresh_mcp_hooks_and_workers(tmp_path, qwen, monkeypatch):
+    from neptune_memory.control import cli, envbuild, registry, setup_cmd
+
+    monkeypatch.setenv("NEPTUNE_MEMORY_CONTROL_DIR", str(tmp_path / "control"))
+    registry.add_graph("local-model", {"graph_id": "g-example001"})
+    source = setup.write_config(tmp_path / "source.json", qwen)
+    monkeypatch.setenv("NEPTUNE_MEMORY_OLLAMA_URL", "http://127.0.0.1:11435")
+    monkeypatch.setenv("NEPTUNE_MEMORY_OLLAMA_NUM_GPU", "0")
+    args = cli.build_parser().parse_args(["setup", "--embedding-provider", "ollama",
+                                          "--embedding-config", str(source)])
+    assert setup_cmd.step_embeddings(args, "local-model")
+    source.unlink()  # A transferred file need not remain at the source path.
+    monkeypatch.delenv("NEPTUNE_MEMORY_OLLAMA_URL")
+    monkeypatch.delenv("NEPTUNE_MEMORY_OLLAMA_NUM_GPU")
+    saved = registry.load()["graphs"]["local-model"]
+    for purpose in ("mcp", "hook"):
+        env = envbuild.build(saved, base={}, purpose=purpose)
+        assert env["NEPTUNE_MEMORY_OLLAMA_URL"] == "http://127.0.0.1:11435"
+        assert env["NEPTUNE_MEMORY_OLLAMA_NUM_GPU"] == "0"
+        assert ep.create_provider(ep.read_config(env[ep.CONFIG_ENV])).identity == ep.create_provider(qwen).identity
+    worker = envbuild.build({"graph_id": saved["graph_id"], "passthrough": True, "registry_entry": saved}, base={})
+    assert worker[ep.CONFIG_ENV] == saved["embedding_env"][ep.CONFIG_ENV]
+    # Reinstall from another graph's shell cannot silently replace this pin.
+    other = setup.write_config(tmp_path / "nova.json", ep.NovaProvider.default_config())
+    monkeypatch.setenv(ep.CONFIG_ENV, str(other))
+    assert setup_cmd.step_embeddings(cli.build_parser().parse_args(["setup"]), "local-model")
+    assert registry.load()["graphs"]["local-model"] == saved
+    assert not setup_cmd.step_embeddings(cli.build_parser().parse_args([
+        "setup", "--embedding-provider", "nova", "--embedding-config", str(other)]), "local-model")
+    assert registry.load()["graphs"]["local-model"] == saved
+
+
+def test_control_switching_graphs_does_not_inherit_another_embedding_space(tmp_path, qwen):
+    from neptune_memory.control import envbuild
+
+    source = setup.write_config(tmp_path / "source.json", qwen)
+    ambient = {ep.CONFIG_ENV: str(source), "NEPTUNE_MEMORY_EMBEDDING_MODEL": "wrong",
+               "NEPTUNE_MEMORY_OLLAMA_URL": "http://127.0.0.1:11435", "NEPTUNE_MEMORY_OLLAMA_NUM_GPU": "0"}
+    env = envbuild.build({"graph_id": "g-example002"}, base=ambient)
+    assert not set(ambient) & set(env)
+    # Explicit worker passthrough remains supported outside registry selection.
+    worker = envbuild.build({"graph_id": "g-example002", "passthrough": True}, base=ambient)
+    assert worker[ep.CONFIG_ENV] == str(source)
+
+
+@pytest.mark.parametrize("settings", [
+    [], {"AWS_SECRET_ACCESS_KEY": "not-a-real-key"},
+    {ep.CONFIG_ENV: "relative.json"}, {ep.CONFIG_ENV: "/tmp/config\n.json"},
+    {ep.CONFIG_ENV: "/tmp/config.json", "NEPTUNE_MEMORY_OLLAMA_URL": "http://example.com:11434"},
+    {ep.CONFIG_ENV: "/tmp/config.json", "NEPTUNE_MEMORY_OLLAMA_URL": "http://user@localhost:11434"},
+    {ep.CONFIG_ENV: "/tmp/config.json", "NEPTUNE_MEMORY_OLLAMA_URL": "http://localhost:99999"},
+    {ep.CONFIG_ENV: "/tmp/config.json", "NEPTUNE_MEMORY_OLLAMA_NUM_GPU": "many"},
+])
+def test_control_rejects_invalid_persisted_embedding_environment(settings):
+    from neptune_memory.control import registry
+
+    with pytest.raises(registry.RegistryError):
+        registry.validate_entry({"graph_id": "g-example001", "embedding_env": settings})
+
+
+def test_control_invalid_selection_stops_before_bootstrap_and_binding(tmp_path, monkeypatch):
+    from neptune_memory.control import cli, registry, setup_cmd
+
+    monkeypatch.setenv("NEPTUNE_MEMORY_CONTROL_DIR", str(tmp_path / "control"))
+    registry.add_graph("local-model", {"graph_id": "g-example001"})
+    monkeypatch.setattr(setup_cmd.paths, "checkout_root", lambda: tmp_path)
+    monkeypatch.setattr(setup_cmd, "step_install", lambda *a, **kw: True)
+    for name in ("step_launchers", "step_worker_agent"):
+        monkeypatch.setattr(setup_cmd, name, lambda *a, **kw: None)
+    monkeypatch.setattr(setup_cmd, "step_graph", lambda args: "local-model")
+    bootstrap, harnesses = Mock(), Mock()
+    monkeypatch.setattr(setup_cmd, "step_bootstrap", bootstrap)
+    monkeypatch.setattr(setup_cmd, "step_harnesses", harnesses)
+    args = cli.build_parser().parse_args(["setup", "--embedding-provider", "missing"])
+    assert setup_cmd.cmd_setup(args) == setup_cmd.EX_CONFIG
+    bootstrap.assert_not_called()
+    harnesses.assert_not_called()
+
+
+def test_bootstrap_only_honors_embedding_selection(tmp_path, qwen, monkeypatch):
+    from test.test_control_setup import _run_bin_setup_main, _NO_LOCAL
+
+    source = setup.write_config(tmp_path / "source.json", qwen)
+    identities = []
+    rc, _ = _run_bin_setup_main(monkeypatch, [
+        "--bootstrap-only", "--graph-id", "g-example001", "--target", str(tmp_path / "target"),
+        "--embedding-provider", "ollama", "--embedding-config", str(source)],
+        _bootstrap_graph_and_s3=lambda m: lambda *a, **kw: identities.append(ep.configured_provider().identity),
+        **_NO_LOCAL)
+    assert rc == 0
+    assert identities == [ep.create_provider(qwen).identity]
+
+
+@pytest.mark.parametrize("source", ["environment", "agent"])
+@pytest.mark.parametrize("valid", [True, False])
+def test_control_import_keeps_existing_provider_or_rejects_bad_pin(tmp_path, qwen, monkeypatch, source, valid):
+    from neptune_memory.control import importers, paths
+
+    monkeypatch.setattr(paths, "home", lambda: tmp_path)
+    config = setup.write_config(tmp_path / "config.json", qwen)
+    env = {"NEPTUNE_GRAPH_ID": "g-example001", ep.CONFIG_ENV: str(config),
+           "NEPTUNE_MEMORY_OLLAMA_URL": "http://127.0.0.1:11435" if valid else "http://example.com:11435"}
+    skipped = []
+    if source == "environment":
+        candidates = importers._from_env(env, skipped)
+    else:
+        agent = tmp_path / ".kiro/agents/NeptuneMemory.json"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(json.dumps({"mcpServers": {"neptune-memory": {"env": env}}}))
+        candidates = importers._from_bin_setup_agent(skipped)
+    if valid:
+        assert not skipped
+        assert candidates[0]["entry"]["embedding_env"] == {
+            key: value for key, value in env.items() if key != "NEPTUNE_GRAPH_ID"}
+    else:
+        assert not candidates and skipped

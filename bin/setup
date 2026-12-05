@@ -1368,6 +1368,10 @@ def _bootstrap_graph_and_s3(graph_id, region="us-east-1", check=True, strict=Fal
     launch lines) both behave as they always have: an unreachable graph
     exits, a failed schema bootstrap is a warning.
     """
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from neptune_memory.embedding_providers import EmbeddingError
+
     ep = os.environ.get("NEPTUNE_ANALYTICS_ENDPOINT_URL")
     if check and not _check_graph(graph_id, region=region, endpoint=ep, strict=strict):
         return  # strict only: counted; the rest waits for a re-run
@@ -1389,7 +1393,7 @@ def _bootstrap_graph_and_s3(graph_id, region="us-east-1", check=True, strict=Fal
         info(f"GraphVersion {result['graph_version'].split('#')[-1]} bootstrapped")
         info(f"Status concepts bootstrapped ({result['status_count']} concepts)")
         info(f"Embedding model: {result['embedding_model']}")
-    except RuntimeError as e:
+    except EmbeddingError as e:
         fail(str(e))
         raise
     except Exception as e:
@@ -5539,6 +5543,8 @@ if __name__ == "__main__":
             fail("Set NEPTUNE_GRAPH_ID or pass --graph-id")
             sys.exit(1)
         if args.embedding_provider or args.embedding_config or args.choose_embedding_provider:
+            if PROJECT_DIR not in sys.path:
+                sys.path.insert(0, PROJECT_DIR)
             from neptune_memory.embedding_setup import install_config
             install_config(args.target, args.embedding_provider, args.embedding_config,
                            interactive=args.choose_embedding_provider)
