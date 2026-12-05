@@ -108,9 +108,28 @@ def resolve_scope_id(run_dir, environ=None):
 
     1. NEPTUNE_MEMORY_SCOPE_ID -- a worker's run scope, set by worker-loop
        per task -- if it is a valid scope reference.
-    2. Otherwise the run directory's scope-id file.
+    2. This pane's AgentAssume scope (neptune_memory.agent_runs), when the
+       pane has one. Only consulted for the real process environment: a
+       caller passing ``environ`` gets the two-step answer.
+    3. Otherwise the run directory's scope-id file.
 
     Both hooks call this, so a prompt turn and its stop turn always agree.
     """
     env = os.environ if environ is None else environ
-    return parse_scope_id(env.get("NEPTUNE_MEMORY_SCOPE_ID", "")) or read_scope_id(run_dir)
+    sid = parse_scope_id(env.get("NEPTUNE_MEMORY_SCOPE_ID", ""))
+    if sid:
+        return sid
+    if environ is None:
+        sid = _pane_scope_id()
+        if sid:
+            return sid
+    return read_scope_id(run_dir)
+
+
+def _pane_scope_id():
+    """The scope this pane was bound to by AgentAssume, or None. Never raises."""
+    try:
+        from neptune_memory import agent_runs
+        return parse_scope_id(agent_runs.read_binding("scope") or "")
+    except Exception:  # noqa: BLE001 - a hook must never fail on this
+        return None
