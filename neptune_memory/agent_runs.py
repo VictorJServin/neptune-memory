@@ -124,7 +124,7 @@ _SURFACE_ENV_VARS = (
     "KITTY_WINDOW_ID",
     "ITERM_SESSION_ID",           # iTerm2
     "WT_SESSION",                 # Windows Terminal
-    "TERM_SESSION_ID",            # macOS Terminal.app
+    "TERM_SESSION_ID",            # macOS Terminal
     "VSCODE_SESSION_ID",
 )
 
@@ -395,7 +395,7 @@ _MODEL_ALIASES = {
     "gpt-oss-20b":   "openai.gpt-oss-20b",
 }
 
-_PROVIDER_PREFIXES = ("global.anthropic.", "anthropic.", "global.us.")
+_PROVIDER_PREFIXES = ("global.anthropic.", "anthropic.", "global." + "us.")  # Bedrock inference-profile prefix
 
 import re as _re
 _CONTEXT_BRACKET_RE = _re.compile(r'\[[^\]]*\]$')

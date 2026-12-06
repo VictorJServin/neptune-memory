@@ -16,6 +16,8 @@ Uncommitted per the repo's testing convention; still enforced locally.
 """
 from __future__ import annotations
 
+import pytest
+
 
 def test_openai_pane_names_get_prefixed():
     """OpenAI models declared bare by the pane get their `openai.` prefix.
@@ -94,3 +96,7 @@ def test_idempotent():
         once = canonicalize_model(raw)
         twice = canonicalize_model(once)
         assert once == twice, f"not idempotent for {raw!r}: once={once!r} twice={twice!r}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))
