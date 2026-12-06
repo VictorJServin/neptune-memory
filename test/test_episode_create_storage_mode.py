@@ -32,7 +32,8 @@ def _mock_infra():
          patch.object(server, "_tier_to_s3", return_value=("text", None)), \
          patch.object(server, "_redact_secrets", return_value=("text", [])), \
          patch.object(server, "_generate_abstract", return_value="summary"), \
-         patch.object(server, "_get_session_id", return_value="sess:1"):
+         patch.object(server, "_get_session_id", return_value="sess:1"), \
+         patch.object(server, "_active_agent_run", return_value="agent-run/AR-test"):
         yield {"store_jsonld": store, "store_edge": edge,
                "episode_write": ew, "daemon_index": di}
 
@@ -50,7 +51,11 @@ class TestStorageMode:
         with patch.dict(os.environ, {"NEPTUNE_MEMORY_EPISODE_STORAGE": "graph"}):
             server.EpisodeCreate("hi", "hello", echo=False, validate=False)
         _mock_infra["store_jsonld"].assert_called_once()
-        _mock_infra["store_edge"].assert_called()
+        # Run membership travels IN the document; the session is linked by its
+        # own edge write after the Episode (mainline's EpisodeCreate).
+        doc = _mock_infra["store_jsonld"].call_args[0][0]
+        assert "agent-run/AR-test" in doc["dcterms:isPartOf"]
+        assert any("sess:1" in c.args for c in _mock_infra["store_edge"].call_args_list)
         _mock_infra["episode_write"].assert_not_called()
         _mock_infra["daemon_index"].assert_not_called()
 
@@ -58,7 +63,9 @@ class TestStorageMode:
         with patch.dict(os.environ, {"NEPTUNE_MEMORY_EPISODE_STORAGE": "both"}):
             server.EpisodeCreate("hi", "hello", echo=False, validate=False)
         _mock_infra["store_jsonld"].assert_called_once()
-        _mock_infra["store_edge"].assert_called()
+        doc = _mock_infra["store_jsonld"].call_args[0][0]
+        assert "agent-run/AR-test" in doc["dcterms:isPartOf"]
+        assert any("sess:1" in c.args for c in _mock_infra["store_edge"].call_args_list)
         _mock_infra["episode_write"].assert_called_once()
         _mock_infra["daemon_index"].assert_called_once()
 
