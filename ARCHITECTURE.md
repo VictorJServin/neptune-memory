@@ -228,6 +228,12 @@ HMAC-SHA256 `memory:surfaceFingerprint` of the pane. It links to:
 - its predecessor in the same pane through `prov:wasInformedBy`; and
 - for a dispatched child, its parent run through `memory:parentRun`.
 
+What the agent IS is stored on its `prov:SoftwareAgent` node (`AgentDefine`):
+`memory:instructions` (a Procedure), `memory:capabilityManifest` (a Resource
+tagged `capability-manifest`), `memory:usesProcedure`, `memory:hasConstraint`,
+`memory:defaultScope` and `dcterms:description`. `AgentAssume` returns that
+definition, so a pane becomes the agent from the graph alone.
+
 The context snapshot is keyed by `memory:contextFingerprint`, derived from the
 effective Procedure versions, manifest Resource versions, inherited Constraint
 IDs, and evaluation taxonomy. Missing dimensions are recorded as `(unknown)`;
@@ -298,6 +304,11 @@ accepted.
     prov:used                  AgentRun → HarnessVersion/ModelVersion/ScopeContextSnapshot  Effective execution context
     prov:wasInformedBy         AgentRun → AgentRun                Predecessor in the same pane
     memory:parentRun           AgentRun → AgentRun                Parent run of a dispatched child
+    memory:instructions        SoftwareAgent → Procedure          The agent's role instructions (AgentDefine)
+    memory:capabilityManifest  SoftwareAgent → Resource           The agent's tool list, JSON (AgentDefine)
+    memory:usesProcedure       SoftwareAgent → Procedure          The agent's skills and runbooks
+    memory:hasConstraint       SoftwareAgent → Constraint         Rules that apply to the agent wherever it works
+    memory:defaultScope        SoftwareAgent → Scope              Bound by AgentAssume when no scope is given
     dcterms:isPartOf           Session → Task/Bug                 Run session ↔ task, many-to-many: one Session per
                                                                   worker process (retries add more), and a named
                                                                   agent's one Session joins every task it runs
