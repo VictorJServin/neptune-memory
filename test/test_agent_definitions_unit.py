@@ -304,9 +304,9 @@ def test_scope_reference_accepts_the_path_form_every_tool_prints(monkeypatch):
 
     def read(q, params=None):
         seen.update(params or {})
-        return [{"id": "https://g.example/scope/S-0123456789ab", "name": "Dev"}]
+        return [{"id": "https://g.example/scope/S-00000001", "name": "Dev"}]
     monkeypatch.setattr(server, "_query_read", read)
-    for ref in ("scope/S-0123456789ab", "S-0123456789ab", "https://g.example/scope/S-0123456789ab"):
+    for ref in ("scope/S-00000001", "S-00000001", "https://g.example/scope/S-00000001"):
         found, err = server._resolve_scope_arg(ref)
         assert err is None and found["name"] == "Dev", ref
-        assert seen["sid"].endswith("scope/S-0123456789ab")
+        assert seen["sid"].endswith("scope/S-00000001")
