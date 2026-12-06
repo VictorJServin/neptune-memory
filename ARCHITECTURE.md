@@ -207,6 +207,40 @@ As a Resource subtype, the node also carries Resource's own
 dcterms:source (the stream's canonical URI) and memory:formerSource
 (tombstoning a disabled or re-homed source).
 
+### Agent identity and execution attribution (AgentRun)
+
+A Scope is stable organizational context; mutable execution facts are never
+stored on it. Each `AgentAssume` interval (an agent working a scope) is an
+immutable `memory:AgentRun` (`rdfs:subClassOf prov:Activity`) with a full
+`agent-run/AR-{hex8}` IRI: a run belongs to the agent that did the work, and
+the scope is what it worked on. See `docs/design/agent-identity-and-agent-runs.md`.
+
+The run records `prov:startedAtTime`, optional `prov:endedAtTime`, and an
+HMAC-SHA256 `memory:surfaceFingerprint` of the pane. It links to:
+
+- its Scope (the work) and Session through `dcterms:isPartOf`;
+- the agent (the identity doing the work) through `prov:wasAssociatedWith`:
+  the bound `prov:SoftwareAgent` when `AgentAssume` named one, otherwise a
+  `memory:Persona` node named by the agent, never by the scope;
+- the person the agent acts for, also through `prov:wasAssociatedWith`;
+- `memory:HarnessVersion`, `memory:ModelVersion`, and
+  `memory:ScopeContextSnapshot` through `prov:used`;
+- its predecessor in the same pane through `prov:wasInformedBy`; and
+- for a dispatched child, its parent run through `memory:parentRun`.
+
+The context snapshot is keyed by `memory:contextFingerprint`, derived from the
+effective Procedure versions, manifest Resource versions, inherited Constraint
+IDs, and evaluation taxonomy. Missing dimensions are recorded as `(unknown)`;
+historical attribution is never inferred from names or timestamps. A scope,
+model or agent change happens through AgentAssume or SetModel, which close the
+pane's open run before creating its successor; no other write starts, rotates
+or closes a run. Interactions and graph-stored Episodes link to the pane's run
+when it is open and in the same Session, and are written without one otherwise.
+
+These types, properties, and edges are additive open-world vocabulary. They do
+not reinterpret existing data, so they require neither a GraphVersion bump nor
+a migration.
+
 ### Actors (PROV-O / W3C Organization Ontology)
 
     Node Type       Label                  ID Pattern             Purpose
@@ -257,7 +291,13 @@ accepted.
     memory:grounds             Evidence → Argument                Evidence grounds argument
     memory:backs               Evidence → Argument                Evidence backs warrant
     prov:wasGeneratedBy        (any) → Interaction                Provenance
-    dcterms:isPartOf           (any) → Scope/Session              Membership (scoping, session)
+    dcterms:isPartOf           (any) → Scope/Session/AgentRun     Membership and execution attribution
+    dcterms:isPartOf           AgentRun → Scope/Session           Run scope and invocation
+    prov:wasAssociatedWith     AgentRun → SoftwareAgent/Persona   The agent (identity) that did the work
+    prov:wasAssociatedWith     AgentRun → Person                  The person the agent acted for
+    prov:used                  AgentRun → HarnessVersion/ModelVersion/ScopeContextSnapshot  Effective execution context
+    prov:wasInformedBy         AgentRun → AgentRun                Predecessor in the same pane
+    memory:parentRun           AgentRun → AgentRun                Parent run of a dispatched child
     dcterms:isPartOf           Session → Task/Bug                 Run session ↔ task, many-to-many: one Session per
                                                                   worker process (retries add more), and a named
                                                                   agent's one Session joins every task it runs
