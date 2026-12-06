@@ -57,6 +57,11 @@ KNOWN_LABELS = {
     # Resource subtypes
     f"{MEMORY}Blackboard", f"{MEMORY}DesignDoc", f"{MEMORY}Config",
     f"{MEMORY}ApiSpec", f"{MEMORY}Wiki", f"{MEMORY}CodeResource",
+    # Agent identity and AgentRuns
+    f"{MEMORY}AgentRun", f"{MEMORY}Persona",
+    f"{MEMORY}HarnessVersion", f"{MEMORY}ModelVersion",
+    f"{MEMORY}ScopeContextSnapshot",
+    f"{PROV}Activity", f"{PROV}Agent", f"{PROV}Entity",
 }
 
 KNOWN_EDGES = {
@@ -82,6 +87,9 @@ KNOWN_EDGES = {
     "http://www.w3.org/ns/org#hasMember", "http://www.w3.org/ns/org#subOrganizationOf",
     # RDFS
     f"{RDFS}subClassOf",
+    # Agent identity and AgentRuns
+    f"{PROV}used", f"{PROV}wasAssociatedWith", f"{PROV}wasInformedBy",
+    f"{MEMORY}parentRun",
 }
 
 KNOWN_PROPERTIES = {
@@ -131,6 +139,10 @@ KNOWN_PROPERTIES = {
     "id",
     # Embedding
     "neptune_embedding",
+    # Agent identity and AgentRuns
+    f"{PROV}startedAtTime", f"{PROV}endedAtTime",
+    f"{MEMORY}surfaceFingerprint", f"{MEMORY}contextFingerprint",
+    f"{MEMORY}version",
 }
 
 # Bare-key properties allowed ONLY on GraphVersion infrastructure nodes

@@ -73,9 +73,45 @@ PROV_ATTRIBUTED_TO = f"{PROV}wasAttributedTo"
 PROV_ACTED_ON_BEHALF = f"{PROV}actedOnBehalfOf"
 PROV_USED          = f"{PROV}used"  # Episode → injected steering entity
 
-# PROV-O node types
-PROV_PERSON         = f"{PROV}Person"
-PROV_SOFTWARE_AGENT = f"{PROV}SoftwareAgent"
+# PROV-O node types and temporal execution predicates
+PROV_PERSON              = f"{PROV}Person"
+PROV_SOFTWARE_AGENT      = f"{PROV}SoftwareAgent"
+PROV_AGENT               = f"{PROV}Agent"
+PROV_ENTITY              = f"{PROV}Entity"
+PROV_ACTIVITY            = f"{PROV}Activity"
+PROV_STARTED_AT_TIME     = f"{PROV}startedAtTime"
+PROV_ENDED_AT_TIME       = f"{PROV}endedAtTime"
+PROV_WAS_ASSOCIATED_WITH = f"{PROV}wasAssociatedWith"
+PROV_WAS_INFORMED_BY     = f"{PROV}wasInformedBy"
+
+# Agent identity and AgentRuns (docs/design/agent-identity-and-agent-runs.md).
+# An AgentRun is one stretch of work by one agent: dcterms:isPartOf the scope
+# it worked on and its Session, prov:wasAssociatedWith the agent and the
+# person it acted for, prov:used the harness, model and context in effect.
+MEMORY_AGENT_RUN              = f"{MEMORY}AgentRun"
+RUN_LABELS                    = (MEMORY_AGENT_RUN,)
+MEMORY_PERSONA                = f"{MEMORY}Persona"
+MEMORY_HARNESS_VERSION        = f"{MEMORY}HarnessVersion"
+MEMORY_MODEL_VERSION          = f"{MEMORY}ModelVersion"
+MEMORY_SCOPE_CONTEXT_SNAPSHOT = f"{MEMORY}ScopeContextSnapshot"
+MEMORY_SURFACE_FINGERPRINT    = f"{MEMORY}surfaceFingerprint"
+MEMORY_CONTEXT_FINGERPRINT    = f"{MEMORY}contextFingerprint"
+MEMORY_VERSION                = f"{MEMORY}version"
+# Causal parent of a dispatched child run. prov:wasInformedBy is ALSO written
+# (the standards-correct lineage predicate) but it carries two meanings,
+# sequential predecessor and causal parent; this edge is the discriminator,
+# recorded at creation time from explicit evidence.
+MEMORY_PARENT_RUN             = f"{MEMORY}parentRun"
+
+
+def run_label_predicate(var: str) -> str:
+    """openCypher predicate true when ``var`` is an AgentRun."""
+    return "(" + " OR ".join(f"{var}:`{label}`" for label in RUN_LABELS) + ")"
+
+
+def run_create_labels() -> str:
+    """The label string a new run is CREATEd or MERGEd with."""
+    return f"`{MEMORY_AGENT_RUN}`"
 
 # ── Schema.org ──────────────────────────────────────────────────────────
 
