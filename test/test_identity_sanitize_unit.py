@@ -11,6 +11,8 @@ Run:  python3 -m pytest test/test_identity_sanitize_unit.py -v
 """
 from __future__ import annotations
 
+import pytest
+
 
 # ── _sanitize_identity — write-side (agent_runs.py) ──────────────────────────
 
@@ -73,3 +75,5 @@ def test_sanitize_identity_ref_key_collapses_tab_variants():
 # ── /api/cost read-side canonicalization (showcase/app.py) ──────────────────
 
 
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

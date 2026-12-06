@@ -5257,3 +5257,107 @@ reason = "moved to the internal edition (needs content the public export does no
 [[removed]]
 path = "test/test_tla_view_sink.py"
 reason = "moved to the internal edition (needs content the public export does not ship)"
+
+[[file]]
+path = "test/test_agent_definitions_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 10
+baseline = "new"
+
+[[file]]
+path = "test/test_agent_run_transport_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 16
+baseline = "new"
+
+[[file]]
+path = "test/test_agent_runs_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 50
+baseline = "new"
+
+[[file]]
+path = "test/test_attribution_regressions_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 8
+baseline = "new"
+
+[[file]]
+path = "test/test_canonicalize_model_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 8
+baseline = "new"
+
+[[file]]
+path = "test/test_harness_identity_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 32
+baseline = "new"
+
+[[file]]
+path = "test/test_identity_sanitize_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 7
+baseline = "new"
+
+[[file]]
+path = "test/test_rooms_pane_agent_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 6
+baseline = "new"

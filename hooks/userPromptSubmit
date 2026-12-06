@@ -659,7 +659,9 @@ def main():
             # the turn under this run, not whichever run is open when it ends.
             try:
                 from neptune_memory.agent_runs import active_run_id
-                record["agent_run"] = active_run_id() or ""
+                _run = active_run_id()
+                if _run:  # no key when the pane has no open run: the record stays as before
+                    record["agent_run"] = _run
             except Exception:
                 pass
             try:

@@ -186,3 +186,4 @@ host request.app  # Python attribute path (Starlette request.app), not a host
 host self.me  # Python attribute path in a backfill test, not a host
 host ast.in  # Python text (ast.In) matched case-insensitively in the procedure lint, not a host
 host x.y  # placeholder dotted name in a procedure lint fixture, not a host
+value PR-deadbeef  # synthetic procedure id in test_agent_definitions_unit (a well-formed id that does not exist)

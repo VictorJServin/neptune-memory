@@ -226,7 +226,15 @@
         "test/ci/test_docs_commands.py",
         "test/ci/test_engine_source.py",
         "test/ci/test_h_promotion.py",
-        "test/ci/test_hosted_lanes.py"
+        "test/ci/test_hosted_lanes.py",
+        "test/test_agent_definitions_unit.py",
+        "test/test_agent_run_transport_unit.py",
+        "test/test_agent_runs_unit.py",
+        "test/test_attribution_regressions_unit.py",
+        "test/test_canonicalize_model_unit.py",
+        "test/test_harness_identity_unit.py",
+        "test/test_identity_sanitize_unit.py",
+        "test/test_rooms_pane_agent_unit.py"
       ]
     },
     {

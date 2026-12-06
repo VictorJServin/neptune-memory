@@ -72,7 +72,41 @@ hooks/userPromptSubmit line 20)."""
 
 # ── Identity placeholder (§6) ────────────────────────────────────────
 
+_PANE_AGENT_TAIL_RE = re.compile(r"(actor/AG-[0-9a-f]{8})$")
+
+
+def _pane_agent_iri() -> Optional[str]:
+    """The agent this pane was bound to by AgentAssume, in short form, or None.
+
+    Only a binding file we own and nobody else can write counts, like the
+    launcher's ``agent-iri`` file. Never raises.
+    """
+    try:
+        from neptune_memory import attribution
+        path = attribution._pane_agent_file()
+        if not path:
+            return None
+        st = os.stat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() \
+                or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return None
+        m = _PANE_AGENT_TAIL_RE.search((attribution._read_pane_agent().get("iri") or "").strip())
+        return m.group(1) if m else None
+    except Exception:  # noqa: BLE001 - fall through to the launcher's file
+        return None
+
+
 def current_agent_iri(cwd: str) -> Optional[str]:
+    """The agent this pane acts as, or *None* on unknown identity.
+
+    A pane bound by AgentAssume wins (it is what the user asked this terminal
+    to be); otherwise the launcher's ``agent-iri`` file is read as before.
+    Identity resolution, not authentication.
+    """
+    return _pane_agent_iri() or _agent_iri_from_file(cwd)
+
+
+def _agent_iri_from_file(cwd: str) -> Optional[str]:
     """Return the current agent IRI, or *None* on unknown identity.
 
     Reads ``agent-iri`` from the state directory, written by every launch
