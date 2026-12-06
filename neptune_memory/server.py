@@ -11,6 +11,7 @@ import errno, hmac, json, logging, os, re, time, tempfile
 from pathlib import Path
 from typing import Literal, Optional, Union
 import neptune_memory.telemetry as telemetry
+import neptune_memory.attribution as attribution
 from mcp.server.fastmcp import FastMCP
 from neptune_memory.vocab import *  # noqa: F403 — namespace constants
 from neptune_memory.episode_index.client import daemon_search as _daemon_search, normalize_daemon_results as _normalize_daemon, daemon_index
@@ -32,6 +33,8 @@ from neptune_memory.graph import (  # noqa: F401
     _sanitize_error, _credential_hint, _is_credential_retry_exhausted,
     _session_id_cached, _SESSION_UNRESOLVED, _agent_node_id_cached, _person_node_id_cached, _interaction_seq,
     _get_session_id, _ensure_session_node, _ensure_agent_node, _ensure_person_node, _next_interaction,
+    _active_agent_run,
+    invalidate_context_fingerprint_cache,
     _get_bedrock, _embed, _embed_node,
     _validate_status, _resolve_status, _set_status, _STATUS_MAP,
     _get_secrets_scanner, _redact_secrets,
@@ -3217,6 +3220,530 @@ def ScopeGetIssues(scope_id: str, status: Optional[str] = None,
     if has_more: results = results[:limit]
     return _jsonld({"scope_id": scope_id, "issues": results, "count": len(results), "has_more": has_more}, echo=echo)
 
+
+def _effective_context_fingerprint(scope_id: str, agent_runs) -> str:
+    """Fingerprint the scope's effective context, sharing the graph-side cache.
+
+    AgentAssume and SetModel share the graph-side cache, so a run's snapshot is
+    computed once per scope and session.
+    """
+    try:
+        from neptune_memory.graph import _effective_context_fingerprint_cached
+        return _effective_context_fingerprint_cached(scope_id, query=_query)
+    except ValueError as exc:
+        raise GraphError(str(exc)) from exc
+
+
+def _mcp_client_info() -> tuple[str, str]:
+    """(name, version) the connected host declared at MCP initialize, or ("","").
+
+    initialize clientInfo is the PRIMARY harness signal because it
+    is harness-agnostic: every MCP host sends it, so nothing has to know which
+    hosts exist or which env vars they happen to export. Only valid inside a
+    request; outside one this returns empty and callers fall back.
+    """
+    try:
+        params = mcp.get_context().session.client_params
+        info = getattr(params, "clientInfo", None)
+        if info is None:
+            return "", ""
+        return _normalise_client_identity(
+            (getattr(info, "name", "") or "").strip(),
+            (getattr(info, "version", "") or "").strip())
+    except Exception:
+        return "", ""
+
+
+# MCP client names an alias maps to, and the env var carrying the real product
+# version. kiro-cli still declares itself "Q DEV CLI" at initialize — it is the
+# renamed Q CLI, which the host's own state records as migration.kiro.was_q_user —
+# and it declares a hardcoded client version of 1.0.0, not the product version.
+# Left unnormalised, one harness lands in telemetry as both "Q DEV CLI 1.0.0" and
+# "kiro-cli 2.16.2", splitting every by-harness aggregate between two identities
+# for the same thing. This maps the alias onto one name and prefers the version
+# the host reports about itself; it renames a known alias rather than inferring
+# anything new.
+_CLIENT_ALIASES = {
+    "q dev cli": ("kiro-cli", "KIRO_VERSION"),
+    "q cli": ("kiro-cli", "KIRO_VERSION"),
+    "kiro-tui": ("kiro-cli", "KIRO_VERSION"),
+}
+_PLACEHOLDER_CLIENT_VERSIONS = {"", "1.0.0", "0.0.0", "unknown"}
+
+
+def _normalise_client_identity(name: str, version: str) -> tuple[str, str]:
+    """Collapse a known MCP client alias onto one harness name and version."""
+    alias = _CLIENT_ALIASES.get(name.lower())
+    if not alias:
+        return name, version
+    canonical, version_var = alias
+    if version.lower() in _PLACEHOLDER_CLIENT_VERSIONS:
+        version = os.environ.get(version_var, "").strip() or version
+    return canonical, version
+
+
+def _telemetry_identity(dimension: str) -> str:
+    """Resolve one attribution dimension, clientInfo first then local detection.
+
+    Single source of truth so AgentAssume, SetModel, and the hooks all agree on
+    who ran a turn. Returns "" when the dimension cannot be established, which
+    start_agent_run records as an explicit unknown rather than a guess.
+    """
+    if dimension in ("harness", "harness_version"):
+        name, version = _mcp_client_info()
+        declared = name if dimension == "harness" else version
+        if declared:
+            return declared
+    from . import telemetry
+    try:
+        if dimension == "persona":
+            # Persona is the agent doing the work, never the scope it works on.
+            return attribution.current_agent()
+        return {
+            "harness": attribution.current_harness,
+            "harness_version": attribution.current_harness_version,
+        }[dimension]()
+    except Exception:
+        return ""
+
+
+def _scope_name_rows() -> list:
+    """Every named scope as {"id", "name"}, one UNION over the scope labels."""
+    clauses = [f"MATCH (s:`{l}`) RETURN s.id AS id, s.`{RDFS_LABEL}` AS name"
+               for l in SCOPE_KIND_LABELS.values()]
+    return [r for r in _query_read(" UNION ".join(clauses)) if r.get("name")]
+
+
+def _resolve_scope_arg(scope: str) -> tuple[dict | None, dict | None]:
+    """Resolve a scope id OR name to ({"id", "name", "note"}, None), else (None, error).
+
+    An id-like value (S-... or a full IRI) is
+    used directly and must exist. A name is matched server-side in ONE pass:
+    exact, then substring, then fuzzy. A miss used to return "not found", which
+    made the agent fall back to ScopeList(100) and *reason* over every scope to
+    guess the intent, and that reasoning (LLM turns) is the real latency on a
+    typo. The error dict carries candidates or the available names so the caller
+    can pick without another round trip.
+    """
+    q = (scope or "").strip()
+    if re.match(r"^(S-[0-9a-f]+|https?://)", q):
+        sid = _resolve_id(q)
+        rows = _query_read("MATCH (s {id: $sid}) RETURN s.id AS id, "
+                           f"s.`{RDFS_LABEL}` AS name LIMIT 1", {"sid": sid})
+        if rows:
+            return {"id": rows[0]["id"], "name": rows[0].get("name"),
+                    "note": None}, None
+    elif q:
+        ql = q.lower()
+        all_scopes = _scope_name_rows()
+        exact = [r for r in all_scopes if r["name"].lower() == ql]
+        if len(exact) == 1:
+            return {"id": exact[0]["id"], "name": exact[0]["name"],
+                    "note": None}, None
+        if len(exact) > 1:
+            return None, {"error": "ambiguous scope name", "candidates": exact,
+                          "hint": "pass the exact scope id"}
+        # substring match ("payments" matches "Payments Service")
+        sub = [r for r in all_scopes if ql in r["name"].lower()]
+        # fuzzy match for typos ("paymnets" matches "payments")
+        import difflib
+        names = [r["name"] for r in all_scopes]
+        close = difflib.get_close_matches(q, names, n=5, cutoff=0.6)
+        fuzzy = [r for r in all_scopes if r["name"] in close]
+        # merge candidates, substring first, de-duped by id
+        seen, cand = set(), []
+        for r in sub + fuzzy:
+            if r["id"] not in seen:
+                seen.add(r["id"]); cand.append(r)
+        if len(cand) == 1:
+            # exactly one plausible scope: bind it, and say what was resolved
+            # so a wrong guess is visible.
+            return {"id": cand[0]["id"], "name": cand[0]["name"],
+                    "note": f"resolved '{q}' → '{cand[0]['name']}' "
+                            f"(inexact match)"}, None
+        if len(cand) > 1:
+            return None, {"error": "no exact scope name; did you mean one "
+                          "of these?", "query": q, "candidates": cand,
+                          "hint": "pass the exact scope id or full name"}
+    # No match at all: hand back the closest names so the agent can pick
+    # WITHOUT a separate ScopeList(100)+reason round trip.
+    try:
+        names_only = _scope_name_rows()
+    except Exception:
+        names_only = []
+    return None, {"error": "scope not found", "query": scope,
+                  "available": sorted(r["name"] for r in names_only),
+                  "hint": "pick one of 'available' and pass that exact name "
+                          "or its id"}
+
+
+def _resolve_agent_arg(agent: str) -> tuple[dict | None, dict | None]:
+    """Resolve an agent id OR name to ({"id", "name", "minted"}, None), else (None, error).
+
+    An actor/AG- id or full IRI is used directly and must already exist as a
+    prov:SoftwareAgent. A NAME resolves only among the agents attached to the
+    current person's Sessions, never graph-wide: agent names are not unique
+    across the humans sharing a graph, so a graph-wide name lookup would bind
+    one person's pane to another person's agent. Ambiguous names return the
+    candidates. No match mints a new prov:SoftwareAgent with NO delegation
+    edge; the per-run wasAssociatedWith -> person edge carries that link.
+    """
+    ref = (agent or "").strip()
+    if not ref:
+        return None, {"error": "agent is required",
+                      "hint": "pass your agent name (e.g. the value of "
+                              "NEPTUNE_MEMORY_AGENT_NAME) or its actor/AG- id"}
+    if re.match(r"^(AG-[0-9a-f]+|actor/AG-|https?://)", ref):
+        aid = _resolve_id(ref)
+        rows = _query_read(
+            f"MATCH (a:`{PROV_SOFTWARE_AGENT}` {{id: $aid}}) "
+            f"RETURN a.id AS id, a.`{SCHEMA_NAME}` AS name LIMIT 1",
+            {"aid": aid})
+        if not rows:
+            return None, {"error": "agent not found", "query": ref,
+                          "hint": "no prov:SoftwareAgent has this id; pass "
+                                  "an existing id, or your agent name to "
+                                  "resolve or create one"}
+        return {"id": rows[0]["id"], "name": rows[0].get("name") or "",
+                "minted": False}, None
+
+    from neptune_memory.graph import _run_person_id
+    person = _run_person_id()
+    if not person:
+        return None, {"error": "no person identity to resolve the agent "
+                      "name against", "query": ref,
+                      "hint": "set NEPTUNE_MEMORY_USER, or pass the agent's "
+                              "actor/AG- id instead of its name"}
+    rows = _query_read(
+        f"MATCH (s:`{MEMORY_SESSION}`)-[:`{PROV_ATTRIBUTED_TO}`]->"
+        f"(a:`{PROV_SOFTWARE_AGENT}`), "
+        f"(s)-[:`{PROV_ATTRIBUTED_TO}`]->(p {{id: $person}}) "
+        f"WHERE toLower(a.`{SCHEMA_NAME}`) = toLower($name) "
+        f"RETURN DISTINCT a.id AS id, a.`{SCHEMA_NAME}` AS name",
+        {"person": person, "name": ref})
+    seen, cand = set(), []
+    for r in rows:
+        if r.get("id") and r["id"] not in seen:
+            seen.add(r["id"]); cand.append({"id": r["id"], "name": r.get("name")})
+    if len(cand) > 1:
+        return None, {"error": "ambiguous agent name", "query": ref,
+                      "candidates": cand,
+                      "hint": "pass the exact actor/AG- id"}
+    if cand:
+        found = {"id": cand[0]["id"], "name": cand[0].get("name") or ref,
+                 "minted": False}
+    else:
+        own = (os.environ.get("NEPTUNE_MEMORY_AGENT_NAME")
+               or os.environ.get("NEPTUNE_MEMORY_AGENT") or "").strip()
+        if own and own.lower() == ref.lower():
+            # This process's own agent: _ensure_agent_node MERGEs it by name,
+            # so minting a second node with the same name would make that
+            # MERGE match two nodes.
+            found = {"id": _ensure_agent_node(), "name": own, "minted": False}
+        else:
+            new_id = _agent_node_id()
+            made = _query_write(
+                f"CREATE (a:`{PROV_SOFTWARE_AGENT}` {{id: $id, "
+                f"`{SCHEMA_NAME}`: $name, `{DCTERMS_CREATED}`: datetime($ts)}}) "
+                f"RETURN a.id AS id",
+                {"id": new_id, "name": ref, "ts": _now()})
+            if not (made and made[0].get("id")):
+                confirm = _query_read(
+                    f"MATCH (a:`{PROV_SOFTWARE_AGENT}` {{id: $id}}) "
+                    f"RETURN a.id AS id", {"id": new_id})
+                if not confirm:
+                    raise GraphError("SoftwareAgent creation was not confirmed")
+            found = {"id": new_id, "name": ref, "minted": True}
+    # Attach this Session to the agent (and the person), the same edges
+    # _next_interaction writes, so the next AgentAssume by this name in a later
+    # session resolves to THIS node instead of minting a duplicate.
+    try:
+        _query_write(
+            f"MERGE (s:`{MEMORY_SESSION}` {{id: $sid}}) "
+            f"ON CREATE SET s.`{DCTERMS_CREATED}` = datetime($ts) "
+            f"WITH s MATCH (a {{id: $aid}}), (p {{id: $pid}}) "
+            f"MERGE (s)-[:`{PROV_ATTRIBUTED_TO}`]->(a) "
+            f"MERGE (s)-[:`{PROV_ATTRIBUTED_TO}`]->(p)",
+            {"sid": _get_session_id(), "aid": found["id"], "pid": person,
+             "ts": _now()})
+    except Exception as exc:                                # noqa: BLE001
+        logger.warning("AgentAssume: session attribution skipped: %s", exc)
+    return found, None
+
+
+def _pane_binding_restore(prev_agent: dict, prev_scope: str | None,
+                          wrote_agent: bool, wrote_scope: bool) -> None:
+    """Put the pane's agent/scope bindings back the way they were. Best-effort."""
+    if wrote_agent:
+        if prev_agent.get("iri"):
+            attribution.set_pane_agent(prev_agent["iri"], prev_agent.get("name", ""))
+        else:
+            attribution.clear_pane_agent()
+    if wrote_scope:
+        if prev_scope:
+            attribution.set_pane_scope(prev_scope)
+        else:
+            attribution.clear_pane_scope()
+
+
+def _assume_pane(agent: dict | None, scope: dict | None, model: str) -> dict:
+    """Bind agent and/or scope to THIS pane, opening the AgentRun first.
+
+    Lifecycle invariants:
+    the immutable AgentRun is created, and any predecessor closed atomically,
+    BEFORE any sticky binding is written; then the agent, then the scope, then
+    the model binding. Any binding failure closes the new run, restores the
+    bindings already written, and raises. Re-assuming on a pane with an active
+    run therefore opens a successor run (interval semantics). With no scope
+    bound at all there is nothing to run against: the agent is still bound and
+    the run starts when a scope is.
+    """
+    out = {}
+    if agent:
+        out.update({"agent_id": agent["id"], "name": agent["name"],
+                    "minted": agent["minted"]})
+    if scope:
+        out.update({"scope_id": scope["id"], "scope_name": scope["name"]})
+        if scope.get("note"):
+            out["resolved"] = scope["note"]
+
+    if not attribution._pane_key():
+        out.update({"stuck": False,
+                    "warning": "no surface identifier available, so the binding "
+                               "cannot be made sticky to this pane. Most terminals "
+                               "supply one automatically (tmux, iTerm2, WezTerm, "
+                               "Windows Terminal); otherwise set "
+                               "NEPTUNE_MEMORY_SURFACE_ID to any stable per-pane "
+                               "value, or NEPTUNE_MEMORY_SCOPE_ID to pin the scope "
+                               "directly. Attribution still works without it."})
+        return out
+
+    if scope:
+        scope_id = scope["id"]
+    else:
+        # No scope argument: keep whatever scope this pane already works on.
+        bound = attribution.current_scope()
+        scope_id = _resolve_id(bound) if bound else None
+        if scope_id:
+            out["scope_id"] = scope_id
+            try:
+                rows = _query_read(f"MATCH (s {{id: $sid}}) RETURN s.`{RDFS_LABEL}` "
+                                   f"AS name LIMIT 1", {"sid": scope_id})
+                if rows and rows[0].get("name"):
+                    out["scope_name"] = rows[0]["name"]
+            except Exception:                               # noqa: BLE001
+                pass
+
+    from neptune_memory import agent_runs
+    run = None
+    session_id = _get_session_id() if scope_id else None
+    if scope_id and not session_id:
+        # A run is part of a Session (Unified Session Identity), and this
+        # process has none: say how to get one instead of failing deep down.
+        raise GraphError(
+            "no session for this process, so no AgentRun can be started: the "
+            "server needs neptune-memory-state/session-id in the folder it "
+            "started in (bin/setup --target <folder> writes one)")
+    if scope_id:
+        # Adoption is the moment to re-read effective context: procedures or
+        # constraints may have changed since this process last looked.
+        invalidate_context_fingerprint_cache()
+        from neptune_memory.graph import _bound_agent_iri, _run_person_id
+        run = agent_runs.start_agent_run(
+            scope_id=scope_id,
+            session_id=session_id,
+            # WHO works (the agent, by node when bound) and for WHOM (the
+            # person); the scope above is only WHAT is worked on.
+            agent=(agent["name"] if agent else _telemetry_identity("persona")),
+            agent_iri=(agent["id"] if agent else _bound_agent_iri()),
+            person_id=_run_person_id(),
+            harness=_telemetry_identity("harness"),
+            harness_version=_telemetry_identity("harness_version"),
+            model=model,
+            context_snapshot=_effective_context_fingerprint(scope_id, agent_runs),
+            query=_query,
+            run_id=_iri("agent-run", _id("AR-")),
+            entity_id_factory=_iri,
+        )
+
+    prev_agent = attribution._read_pane_agent()
+    prev_scope = attribution._read_scope_file(attribution._pane_scope_file())
+    wrote_agent = wrote_scope = False
+
+    def _fail(what: str):
+        if run:
+            agent_runs.close_agent_run(query=_query)
+        _pane_binding_restore(prev_agent, prev_scope, wrote_agent, wrote_scope)
+        tail = "; successor was closed" if run else ""
+        raise GraphError(f"pane {what} binding failed{tail}")
+
+    if agent:
+        if not attribution.set_pane_agent(agent["id"], agent["name"]):
+            _fail("agent")
+        wrote_agent = True
+    if scope:
+        if not attribution.set_pane_scope(scope["id"]):
+            _fail("scope")
+        wrote_scope = True
+    if model:
+        if not attribution.set_pane_model(model):
+            _fail("model")
+        out["model_stuck"] = True
+
+    out["stuck"] = True
+    if run:
+        out["agent_run_id"] = run["id"]
+        out["previous_agent_run_id"] = run.get("previous_id")
+        out["note"] = ("bound to this pane until AgentRelease; now load "
+                       "ConstraintList(scope_id, scope_walk=\"up\") and the "
+                       "scope's procedures")
+    else:
+        out["agent_run_id"] = None
+        out["note"] = ("agent bound to this pane, but no scope is bound, so no "
+                       "AgentRun was started; it starts when a scope is bound: "
+                       "call AgentAssume(agent, scope=...)")
+    return out
+
+
+@mcp.tool()
+@_handle_graph_errors
+def AgentAssume(agent: str, scope: str = "", model: str = "",
+                echo: bool = False, validate: bool = True) -> str:
+    """Bind WHO you are (the agent) and, optionally, WHAT you work on (a scope)
+    to THIS pane, sticky until AgentRelease.
+
+    The agent is your identity: the run records it as the persona. The scope is
+    only the work context; different agents work one scope and one agent moves
+    between scopes. The binding is keyed on the pane's surface id
+    (NEPTUNE_MEMORY_SURFACE_ID, CMUX_SURFACE_ID, TMUX_PANE, or another
+    terminal-supplied variable), survives turns AND harness restarts within the
+    pane, and does NOT affect other panes.
+
+    After assuming, load the scope's behavior: ConstraintList(scope_id,
+    scope_walk="up") and the scope's procedures.
+
+    Agent resolution: an actor/AG- id or full IRI must already exist as a
+    prov:SoftwareAgent. A name resolves among the agents attached to YOUR
+    sessions (case-insensitive), never graph-wide; ambiguous names return the
+    candidates, and a name with no match creates a new SoftwareAgent.
+
+    Args:
+        agent: Agent id (AG-xxxx / actor/AG-xxxx / IRI) or your agent name
+            (e.g. "doc-writer").
+        scope: Optional scope id (S-xxxx / IRI) or name (e.g. "Payments
+            Service"). Omit to keep the pane's current scope binding.
+        model: Optional, the model id driving THIS harness (e.g.
+            "claude-opus-5"). The MCP server cannot detect it, so pass it here
+            to attribute per-turn cost to your model. Omit and those records
+            read "(unwired)".
+        echo: If false, omit echo (graph operations) from response
+        validate: If false, skip vocabulary validation
+    """
+    resolved_scope = None
+    if scope and scope.strip():
+        resolved_scope, err = _resolve_scope_arg(scope)
+        if err:
+            return _jsonld(err, echo=echo)
+    resolved_agent, err = _resolve_agent_arg(agent)
+    if err:
+        return _jsonld(err, echo=echo)
+    return _jsonld(_assume_pane(resolved_agent, resolved_scope, model), echo=echo)
+
+
+def _release_pane() -> dict:
+    """Close the active AgentRun, then clear every pane binding.
+
+    Graph closure is confirmed before the local bindings are removed. If
+    closure fails, the local pointer remains so a retry cannot create an
+    overlapping run.
+    """
+    if not attribution._pane_key():
+        return {"released": False,
+                "warning": "no surface identifier, so there is no pane binding to release"}
+    from neptune_memory import agent_runs
+    closed = agent_runs.close_agent_run(query=_query)
+    agent_removed = attribution.clear_pane_agent()
+    # clear_pane_scope also drops the sticky model.
+    scope_removed = attribution.clear_pane_scope()
+    removed = bool(agent_removed or scope_removed)
+    return {"released": removed, "agent_run_closed": closed,
+            "agent_cleared": bool(agent_removed),
+            "scope_cleared": bool(scope_removed),
+            "note": "no binding was set" if not removed else "pane bindings cleared"}
+
+
+@mcp.tool()
+@_handle_graph_errors
+def AgentRelease(echo: bool = False, validate: bool = True) -> str:
+    """Release this pane: close its active AgentRun, then clear the agent,
+    scope and model bindings.
+
+    Args:
+        echo: If false, omit echo (graph operations) from response
+        validate: If false, skip vocabulary validation
+    """
+    return _jsonld(_release_pane(), echo=echo)
+
+
+@mcp.tool()
+@_handle_graph_errors
+def SetModel(model: str, echo: bool = False, validate: bool = True) -> str:
+    """Update the driving model and start an immutable successor AgentRun.
+
+    When a scope is active, graph lifecycle transition is confirmed before the
+    local model binding changes. Empty model records honest unknown attribution.
+    """
+    from neptune_memory.attribution import set_pane_model, clear_pane_model, current_scope, _pane_key
+    if not _pane_key():
+        return _jsonld({"set": False,
+                        "warning": "no surface identifier, so there is no pane model to set"},
+                       echo=echo)
+
+    scope_id = current_scope()
+    run = None
+    if scope_id:
+        from neptune_memory import agent_runs
+        scope_id = _resolve_id(scope_id)
+        current = agent_runs.active_run_dimensions(query=_query)
+        from neptune_memory.graph import _bound_agent_iri, _run_person_id
+        run_id = _iri("agent-run", _id("AR-"))
+        run = agent_runs.start_agent_run(
+            scope_id=scope_id,
+            session_id=_get_session_id(),
+            # SetModel changes only the model, so the successor keeps the same
+            # agent: the live resolver first, else the predecessor run's persona.
+            agent=(_telemetry_identity("persona")
+                   or current.get("persona") or ""),
+            agent_iri=_bound_agent_iri(),
+            person_id=_run_person_id(),
+            harness=(_telemetry_identity("harness")
+                     or current.get("harness") or ""),
+            harness_version=(_telemetry_identity("harness_version")
+                             or current.get("harness_version") or ""),
+            model=model,
+            context_snapshot=_effective_context_fingerprint(scope_id, agent_runs),
+            query=_query,
+            run_id=run_id,
+            entity_id_factory=_iri,
+        )
+
+    if model and model.strip():
+        path = set_pane_model(model)
+        if not path:
+            if run:
+                agent_runs.close_agent_run(query=_query)
+            raise GraphError("AgentRun created but pane model binding failed; successor was closed")
+        out = {"set": True, "model": model.strip()}
+    else:
+        cleared = clear_pane_model()
+        out = {"set": False, "cleared": cleared,
+               "note": "pane model cleared — successor records unknown model"}
+    if run:
+        out["agent_run_id"] = run["id"]
+        out["previous_agent_run_id"] = run.get("previous_id")
+    return _jsonld(out, echo=echo)
+
+
 # ---------------------------------------------------------------------------
 # Actor tools (People, Agents, Organizations)
 # ---------------------------------------------------------------------------
@@ -4274,6 +4801,13 @@ def EpisodeCreate(
     if storage_mode not in ("local", "graph", "both"):
         return json.dumps({"error": f"Invalid NEPTUNE_MEMORY_EPISODE_STORAGE: {storage_mode!r}. Must be local|graph|both"})
 
+    # The AgentRun this Episode is recorded in, captured once here and never
+    # reconstructed later from the pane's mutable scope or model bindings.
+    from neptune_memory.agent_runs import active_run_id
+    agent_run_id = (_active_agent_run()
+                    if storage_mode in ("graph", "both") else active_run_id())
+    session_id = _get_session_id()
+
     # S3 tiering + Bedrock abstract — only needed for graph storage
     if storage_mode in ("graph", "both"):
         h_text, h_uri = _tier_to_s3(human_input, eid, "humanInput")
@@ -4295,6 +4829,9 @@ def EpisodeCreate(
     # episode for a dangling scope, so the scope is linked after, only when
     # it exists, as before the guard.
     if scope_id and validate: doc["dcterms:isPartOf"] = scope_id
+    if agent_run_id:
+        doc["dcterms:isPartOf"] = ([doc["dcterms:isPartOf"], agent_run_id]
+                                   if "dcterms:isPartOf" in doc else agent_run_id)
 
     # Write local first — JSONL is the source of truth for disaster recovery
     local_error = None
@@ -4310,6 +4847,7 @@ def EpisodeCreate(
             "dcterms:abstract": abstract,
         }
         if scope_id: local_doc["memory:scope_id"] = scope_id
+        if agent_run_id: local_doc["memory:agent_run_id"] = agent_run_id
         try:
             episode_write(local_doc)
         except Exception as e:
@@ -4325,15 +4863,16 @@ def EpisodeCreate(
             _store_edge(eid, DCTERMS_IS_PART_OF, _resolve_id(scope_id),
                         validate=False, merge=True)
         # Session edge (skip if no session — non-agent process)
-        _sid = _get_session_id()
-        if _sid:
-            _store_edge(eid, DCTERMS_IS_PART_OF, _sid, validate=False, merge=True)
+        if session_id:
+            _store_edge(eid, DCTERMS_IS_PART_OF, session_id, validate=False, merge=True)
         # Related issues
         for issue_id in (related_issues or []):
             iid = _resolve_id(issue_id)
             _store_edge(eid, DCTERMS_SUBJECT, iid, validate=validate, merge=True)
 
-    r = {"id": eid, "session_id": _get_session_id(), "created": result.get("created", created_ts)}
+    r = {"id": eid, "session_id": session_id, "created": result.get("created", created_ts)}
+    if agent_run_id:
+        r["agent_run_id"] = agent_run_id
     if storage_mode == "local":
         r["storage"] = "local"
     if local_error: r["local_error"] = local_error
