@@ -672,6 +672,16 @@ def _main():
         # graph write needs the scope to exist in the graph.
         local_scope_id = scope_id
 
+        # The pane's open AgentRun (AgentAssume): the one the prompt hook
+        # recorded at turn start, else the pane's active run. The Interaction
+        # write checks it is still open before linking the turn to it.
+        agent_run_id = None
+        try:
+            from neptune_memory.agent_runs import active_run_id
+            agent_run_id = saved.get("agent_run") or active_run_id() or None
+        except Exception:
+            pass
+
         warnings = []
         if newest and prompt.endswith(newest) and len(prompt) > len(newest):
             # Messages Claude Code added during the turn: redact the older text
@@ -739,6 +749,7 @@ def _main():
                 "memory:cwd_slug": _cwd_slug(),
             }
             if local_scope_id: local_doc["memory:scope_id"] = local_scope_id  # portable path form
+            if agent_run_id: local_doc["memory:agent_run_id"] = agent_run_id
             if prev_ep_head: local_doc["memory:prev_episode_id"] = prev_ep_head
             if injected_paths: local_doc["prov:used"] = injected_paths
 
@@ -927,13 +938,22 @@ def _main():
             }
             if h_uri: doc["source"] = h_uri
             if a_uri: doc["agentResponseUri"] = a_uri
-            if scope_id: doc["dcterms:isPartOf"] = scope_id
+            # The Session is linked by the batch below; the scope and the
+            # turn's AgentRun are memberships of the Episode.
+            memberships = [value for value in (scope_id, agent_run_id) if value]
+            if memberships:
+                doc["dcterms:isPartOf"] = memberships[0] if len(memberships) == 1 else memberships
 
             # ── Atomic Episode batch: create + Session link ──
             # One CypherBatch = one transaction. No partial Episode state. The
             # episode chain is linked after it (chain_append_episode, below).
+            # session_id / agent_run_id are pinned from the context captured at
+            # turn start, so the Episode and the Interaction that generated it
+            # land on the same run.
             ep_batch = _CypherBatch()
-            iid = _create_interaction_deferred(ep_batch, summary="episode-capture")
+            iid = _create_interaction_deferred(
+                ep_batch, summary="episode-capture",
+                session_id=sid, agent_run_id=agent_run_id or "")
             _store_jsonld_deferred(doc, ep_batch, node_id=eid, interaction_id=iid,
                                   validate=False)
             ep_batch.add(
