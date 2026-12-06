@@ -103,6 +103,14 @@ MEMORY_VERSION                = f"{MEMORY}version"
 # recorded at creation time from explicit evidence.
 MEMORY_PARENT_RUN             = f"{MEMORY}parentRun"
 
+# Agent definitions: what an agent IS, stored on its prov:SoftwareAgent node so
+# AgentAssume can load it on any machine (docs/design/agent-identity-and-agent-runs.md).
+MEMORY_INSTRUCTIONS           = f"{MEMORY}instructions"        # agent -> Procedure (role instructions)
+MEMORY_CAPABILITY_MANIFEST    = f"{MEMORY}capabilityManifest"  # agent -> Resource (tool list, JSON)
+MEMORY_USES_PROCEDURE         = f"{MEMORY}usesProcedure"       # agent -> Procedure (skills, runbooks)
+MEMORY_HAS_CONSTRAINT         = f"{MEMORY}hasConstraint"       # agent -> Constraint (applies wherever it works)
+MEMORY_DEFAULT_SCOPE          = f"{MEMORY}defaultScope"        # agent -> Scope
+
 
 def run_label_predicate(var: str) -> str:
     """openCypher predicate true when ``var`` is an AgentRun."""

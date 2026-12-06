@@ -90,6 +90,9 @@ KNOWN_EDGES = {
     # Agent identity and AgentRuns
     f"{PROV}used", f"{PROV}wasAssociatedWith", f"{PROV}wasInformedBy",
     f"{MEMORY}parentRun",
+    # Agent definitions
+    f"{MEMORY}instructions", f"{MEMORY}capabilityManifest",
+    f"{MEMORY}usesProcedure", f"{MEMORY}hasConstraint", f"{MEMORY}defaultScope",
 }
 
 KNOWN_PROPERTIES = {
