@@ -3720,6 +3720,10 @@ def _release_pane() -> dict:
                 "warning": "no surface identifier, so there is no pane binding to release"}
     from neptune_memory import agent_runs
     closed = agent_runs.close_agent_run(query=_query)
+    if not closed:
+        # A restarted harness has a new session, so the pointer is gone but its
+        # run may still be open: find this pane's open run by its fingerprint.
+        closed = agent_runs.close_surface_runs(query=_query) > 0
     agent_removed = attribution.clear_pane_agent()
     # clear_pane_scope also drops the sticky model.
     scope_removed = attribution.clear_pane_scope()
