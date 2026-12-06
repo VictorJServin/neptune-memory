@@ -145,6 +145,18 @@ _PROPS = {
     SKOS_CONCEPT:     frozenset({RDFS_LABEL, SKOS_PREF_LABEL, SKOS_ALT_LABEL}),
     SKOS_CONCEPT_SCHEME: frozenset({RDFS_LABEL, DCTERMS_TITLE}),
     MEMORY_GRAPH_VERSION: frozenset({"status"}),  # bare "status" by design — GraphVersion is infrastructure, not IA
+    # Agent identity and AgentRuns (docs/design/agent-identity-and-agent-runs.md).
+    MEMORY_AGENT_RUN: frozenset({
+        MEMORY_SURFACE_FINGERPRINT, PROV_STARTED_AT_TIME, PROV_ENDED_AT_TIME,
+    }),
+    MEMORY_PERSONA: frozenset({SCHEMA_NAME, MEMORY_CONTEXT_FINGERPRINT}),
+    MEMORY_HARNESS_VERSION: frozenset({
+        SCHEMA_NAME, MEMORY_VERSION, MEMORY_CONTEXT_FINGERPRINT,
+    }),
+    MEMORY_MODEL_VERSION: frozenset({
+        SCHEMA_NAME, MEMORY_VERSION, MEMORY_CONTEXT_FINGERPRINT,
+    }),
+    MEMORY_SCOPE_CONTEXT_SNAPSHOT: frozenset({MEMORY_CONTEXT_FINGERPRINT}),
 }
 
 def allowed_properties(type_iri):
@@ -172,7 +184,12 @@ EDGE_SCHEMA = {
     PROV_INFLUENCED_BY: (None, frozenset({MEMORY_INTERACTION})),
     # What the hooks injected into a turn (steering rules, constraints, MCA
     # reflections): Episode --used--> entity. Written by hooks/stop.
-    PROV_USED: (frozenset({MEMORY_EPISODE}), frozenset({MEMORY_RESOURCE, MEMORY_CONSTRAINT, IBIS_ISSUE, MEMORY_DECISION})),
+    # Also: an AgentRun used its HarnessVersion, ModelVersion and
+    # ScopeContextSnapshot. One key, so neither use is lost.
+    PROV_USED: (frozenset({MEMORY_EPISODE, *RUN_LABELS}),
+                frozenset({MEMORY_RESOURCE, MEMORY_CONSTRAINT, IBIS_ISSUE, MEMORY_DECISION,
+                           MEMORY_HARNESS_VERSION, MEMORY_MODEL_VERSION,
+                           MEMORY_SCOPE_CONTEXT_SNAPSHOT})),
     DCTERMS_IS_PART_OF: (None, None),
     DCTERMS_REQUIRES:  (frozenset({MEMORY_TASK, MEMORY_BUG}), frozenset({MEMORY_TASK, MEMORY_BUG, MEMORY_RESOURCE, MEMORY_CONSTRAINT})),
     DCTERMS_SUBJECT:   (None, frozenset({SKOS_CONCEPT, IBIS_ISSUE})),
@@ -200,6 +217,14 @@ EDGE_SCHEMA = {
     MEMORY_IMPLEMENTS:   (frozenset({MEMORY_TASK, MEMORY_BUG}), frozenset({IBIS_ISSUE})),
     MEMORY_STATUS:       (None, frozenset({SKOS_CONCEPT})),
     PROV_ATTRIBUTED_TO:  (None, frozenset({PROV_PERSON, PROV_SOFTWARE_AGENT, ORG_ORGANIZATION})),
+    # A run is associated with the software agent doing the work (a bound
+    # SoftwareAgent, or the name-keyed Persona when only a name is known) and
+    # with the Person it works for.
+    PROV_WAS_ASSOCIATED_WITH: (frozenset(RUN_LABELS),
+                               frozenset({MEMORY_PERSONA, PROV_SOFTWARE_AGENT,
+                                          PROV_PERSON})),
+    PROV_WAS_INFORMED_BY: (frozenset(RUN_LABELS), frozenset(RUN_LABELS)),
+    MEMORY_PARENT_RUN:    (frozenset(RUN_LABELS), frozenset(RUN_LABELS)),
     AS_AUDIENCE:         (frozenset({MEMORY_EPISODE}), frozenset({MEMORY_ROOM})),
     PROV_ACTED_ON_BEHALF: (frozenset({PROV_PERSON, PROV_SOFTWARE_AGENT, ORG_ORGANIZATION}), frozenset({PROV_PERSON, ORG_ORGANIZATION})),
     ORG_HAS_MEMBER:      (frozenset({ORG_ORGANIZATION}), frozenset({PROV_PERSON, PROV_SOFTWARE_AGENT, ORG_ORGANIZATION})),

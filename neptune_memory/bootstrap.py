@@ -20,6 +20,7 @@ from neptune_memory.vocab import (MEMORY, RDFS, SKOS, MEMORY_GRAPH_VERSION,
                    MEMORY_TOOL_ACTION, MEMORY_RESOURCE,
                    MEMORY_SOURCE_REGISTRATION,
                    MEMORY_ROOM, ORG_ORGANIZATION,
+                   MEMORY_AGENT_RUN, PROV_ACTIVITY,
                    FACET_DOMAIN, FACET_LIFECYCLE,
                    MEMORY_MEACULPA, OA_ANNOTATION, DCTERMS_CREATED,
                    MEACULPA_SCHEMES, meaculpa_concept_iri,
@@ -141,6 +142,11 @@ def bootstrap(q, embedding_model=None):
     q(f"MERGE (c {{id: $c}}) MERGE (p {{id: $p}}) "
       f"MERGE (c)-[:`{RDFS_SUB_CLASS_OF}`]->(p)",
       {"c": MEMORY_SOURCE_REGISTRATION, "p": MEMORY_RESOURCE})
+
+    # Run hierarchy: memory:AgentRun rdfs:subClassOf prov:Activity.
+    q(f"MERGE (c {{id: $c}}) MERGE (p {{id: $p}}) "
+      f"MERGE (c)-[:`{RDFS_SUB_CLASS_OF}`]->(p)",
+      {"c": MEMORY_AGENT_RUN, "p": PROV_ACTIVITY})
 
     # Room hierarchy: memory:Room rdfs:subClassOf org:Organization
     q(f"MERGE (c {{id: $c}}) MERGE (p {{id: $p}}) "
