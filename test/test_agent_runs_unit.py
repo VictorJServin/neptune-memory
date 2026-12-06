@@ -819,6 +819,14 @@ def test_clear_pane_scope_also_clears_model(tmp_path, monkeypatch):
     assert not agent_file.exists()
 
 
+def test_stop_hook_source_captures_agent_run_for_local_and_graph_episodes():
+    source = (Path(__file__).parents[1] / "hooks" / "stop").read_text()
+
+    assert 'if agent_run_id: local_doc["memory:agent_run_id"] = agent_run_id' in source
+    assert "memberships = [value for value in (scope_id, agent_run_id) if value]" in source
+    assert "session_id=sid, agent_run_id=agent_run_id or \"\"" in source
+
+
 def _lazy_run_env(monkeypatch, graph, agent_runs, telemetry, *, scope_label):
     """Shared setup for the lazy run-creation path with no active run."""
     for var in ("NEPTUNE_MEMORY_PERSONA", "NEPTUNE_MEMORY_AGENT_NAME",

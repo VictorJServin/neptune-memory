@@ -593,14 +593,26 @@ def main():
     saved_file = os.path.join(prompt_dir, prompt_file.file_name(hook_input))
 
     # Scope for this turn: a worker's run scope (NEPTUNE_MEMORY_SCOPE_ID,
-    # set by worker-loop per task) if valid; otherwise the agent's own
-    # scope from {run dir}/neptune-memory-state/scope-id, read fresh every
-    # turn. Missing or malformed means no scope. No host-wide file.
-    # Saved with the prompt so the stop hook files the
-    # episode under the same scope steering used. The run dir is state_root:
-    # for Claude Code the project root, as its input cwd follows a `cd`.
-    from neptune_memory.run_scope import resolve_scope_id
-    scope_id = resolve_scope_id(state_root)
+    # set by worker-loop per task) if valid; else this pane's AgentAssume
+    # binding; else the agent's own scope from
+    # {run dir}/neptune-memory-state/scope-id, read fresh every turn. Missing
+    # or malformed means no scope. No host-wide file. Saved with the prompt
+    # so the stop hook files the episode under the same scope steering used.
+    # The run dir is state_root: for Claude Code the project root, as its
+    # input cwd follows a `cd`.
+    from neptune_memory.run_scope import parse_scope_id, resolve_scope_id
+    scope_id = parse_scope_id(os.environ.get("NEPTUNE_MEMORY_SCOPE_ID", ""))
+    if not scope_id:
+        # This pane's AgentAssume binding (keyed on the surface id, so panes
+        # started in one folder keep distinct scopes) is more specific than
+        # the folder's scope-id file.
+        try:
+            from neptune_memory.attribution import _pane_scope_file, _read_scope_file
+            scope_id = parse_scope_id(_read_scope_file(_pane_scope_file()) or "")
+        except Exception:
+            scope_id = None
+    if not scope_id:
+        scope_id = resolve_scope_id(state_root)
 
     # 1. Save prompt (and this turn's scope) for stop hook
     prompt = hook_input.get("prompt", "")
@@ -643,6 +655,13 @@ def main():
                     if (isinstance(held_start, int) and not isinstance(held_start, bool)
                             and 0 < held_start < started_at):
                         record["started_at"] = held_start
+            # The pane's open AgentRun at turn start: the stop hook records
+            # the turn under this run, not whichever run is open when it ends.
+            try:
+                from neptune_memory.agent_runs import active_run_id
+                record["agent_run"] = active_run_id() or ""
+            except Exception:
+                pass
             try:
                 prompt_file.save(saved_file, record)
                 saved_record = record
