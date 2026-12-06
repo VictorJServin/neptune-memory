@@ -5361,3 +5361,16 @@ needs_kirocrew = false
 needs_neptune = false
 min_executed = 6
 baseline = "new"
+
+[[file]]
+path = "test/test_agent_release_restart_unit.py"
+lane = "H"
+shard = "nm-shard-14"
+harness = "none"
+kiro_auth = false
+supervisor = false
+needs_claude = false
+needs_kirocrew = false
+needs_neptune = false
+min_executed = 4
+baseline = "new"

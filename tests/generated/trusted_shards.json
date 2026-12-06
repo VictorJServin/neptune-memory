@@ -234,7 +234,8 @@
         "test/test_canonicalize_model_unit.py",
         "test/test_harness_identity_unit.py",
         "test/test_identity_sanitize_unit.py",
-        "test/test_rooms_pane_agent_unit.py"
+        "test/test_rooms_pane_agent_unit.py",
+        "test/test_agent_release_restart_unit.py"
       ]
     },
     {

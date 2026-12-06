@@ -739,6 +739,42 @@ def close_agent_run(*, query: Query, now: str | None = None) -> bool:
     return True
 
 
+def close_surface_runs(*, query: Query, now: str | None = None) -> int:
+    """Close the open top-level runs of THIS pane found by its surface fingerprint.
+
+    The active-run pointer is keyed on the session, and a restarted harness has a
+    new session, so its pointer no longer names the run it left open. The pane's
+    fingerprint, recorded on every run, still does. Subagent runs and other panes'
+    runs are never touched. Raises when a closure is not confirmed. Returns how many
+    runs were closed.
+    """
+    surface = _surface_id()
+    if not surface:
+        return 0
+    rows = query(
+        f"MATCH (run) WHERE {run_label_predicate('run')} "
+        f"AND run.`{MEMORY_SURFACE_FINGERPRINT}` = $fp "
+        f"AND run.`{PROV_ENDED_AT_TIME}` IS NULL "
+        f"AND NOT (run)-[:`{MEMORY_PARENT_RUN}`]->() RETURN run.id AS id",
+        {"fp": surface_fingerprint(surface)},
+    ) or []
+    closed = 0
+    for row in rows:
+        run_id = row.get("id")
+        if not run_id:
+            continue
+        done = query(
+            f"MATCH (run {{id: $id}}) "
+            f"WHERE {run_label_predicate('run')} AND run.`{PROV_ENDED_AT_TIME}` IS NULL "
+            f"SET run.`{PROV_ENDED_AT_TIME}` = datetime($ts) RETURN run.id AS id",
+            {"id": run_id, "ts": now or _now()},
+        )
+        if not done or done[0].get("id") != run_id:
+            raise RuntimeError("AgentRun closure was not confirmed; bindings kept")
+        closed += 1
+    return closed
+
+
 class ParentRunUnavailable(RuntimeError):
     """No confirmed open parent AgentRun could be discovered for a dispatch."""
 
