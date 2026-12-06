@@ -8,7 +8,9 @@ A context graph memory system for AI agents supporting:
 - **Ontology** (tagging and scoping entities): TagCreate, TagSearch,
            ScopeCreate, ScopeAddChild, ScopeRemoveChild,
            ScopeAddMember, ScopeRemoveMember, ScopeList,
-           ScopeGetIssues
+           ScopeGetIssues, SetModel
+- **Identity** (who this pane is, and what it works on): AgentAssume,
+           AgentRelease
 - **Actors** (people, agents, organizations): ActorCreate,
            ActorAddMember, ActorRemoveMember, ActorAddChild,
            ActorRemoveChild
@@ -38,6 +40,50 @@ A context graph memory system for AI agents supporting:
 5. Check room membership — find rooms you belong to via `org:hasMember`,
    explore their structure (parent rooms, other members), and search a
    room's history with `GraphSearch("", types=["Episode"], audience=<room>)`
+
+### Assuming an agent identity
+
+`AgentAssume(agent, scope="", model="")` binds WHO this pane is. `agent` is an
+`actor/AG-...` id or IRI (used directly, and it must exist) or a name, resolved
+among the agents attached to the current person's Sessions, never graph-wide.
+An ambiguous name returns the candidates; no match mints a new
+`prov:SoftwareAgent`. The optional `scope` (id or case-insensitive name) binds
+WHAT the pane works on; when omitted, the existing pane scope binding is kept.
+A scope is not an identity: different agents work the same scope, and one agent
+moves between scopes. After assuming, load the scope's constraints with
+`ConstraintList(scope_id, scope_walk="up")` and its procedures.
+
+AgentAssume creates a new immutable `memory:AgentRun` first, and only after the
+graph confirms it persists the pane's agent, scope and model files. The binding
+sticks to this pane (keyed on its surface id: `NEPTUNE_MEMORY_SURFACE_ID`, or
+the terminal's own `TMUX_PANE`, `ITERM_SESSION_ID`, `WEZTERM_PANE` and similar)
+across turns and harness restarts, and does not affect other panes. With no
+surface identifier the response carries `stuck: false` and a warning;
+attribution still works, but nothing is pinned to the pane. The response
+includes `agent_run_id` and, when the run replaced one, `previous_agent_run_id`.
+
+The run records the Scope, the Session, the agent (persona), HarnessVersion,
+ModelVersion and an effective ScopeContextSnapshot. It is
+`prov:wasAssociatedWith` both the agent and the person it acts for, and
+`dcterms:isPartOf` the scope and the session. Unknown values are stored
+explicitly as `(unknown)` rather than guessed.
+
+A new run replaces (closes and links with `prov:wasInformedBy`) only an open
+run in the same scope that is this pane's, a plain terminal's own (no surface,
+same session), or stale: nothing in it for `NEPTUNE_MEMORY_RUN_STALE_HOURS`
+(default 12). Runs of other panes that are still working stay open.
+
+`SetModel(model)` closes the current run and creates a successor before changing
+the pane model. An empty model clears the local model and records an unknown
+model on the successor. `AgentRelease()` confirms `prov:endedAtTime` on the
+run, and then clears the pane's agent, scope and
+model bindings. If graph confirmation fails, local state is retained for retry.
+
+Runs start and end only in these three tools. A new Interaction or graph-stored
+Episode links to the pane's run (`dcterms:isPartOf`) when that run is open and
+in the same Session; otherwise it is written without a run. No ordinary write
+starts, rotates or closes a run, and an absent run is never reconstructed
+later from mutable scope or model state.
 
 ### Decision Table
 
