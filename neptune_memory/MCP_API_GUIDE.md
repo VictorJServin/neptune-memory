@@ -9,8 +9,8 @@ A context graph memory system for AI agents supporting:
            ScopeCreate, ScopeAddChild, ScopeRemoveChild,
            ScopeAddMember, ScopeRemoveMember, ScopeList,
            ScopeGetIssues, SetModel
-- **Identity** (who this pane is, and what it works on): AgentAssume,
-           AgentRelease
+- **Identity** (who this pane is, what it is, and what it works on):
+           AgentAssume, AgentRelease, AgentDefine, AgentGet
 - **Actors** (people, agents, organizations): ActorCreate,
            ActorAddMember, ActorRemoveMember, ActorAddChild,
            ActorRemoveChild
@@ -78,6 +78,21 @@ the pane model. An empty model clears the local model and records an unknown
 model on the successor. `AgentRelease()` confirms `prov:endedAtTime` on the
 run, and then clears the pane's agent, scope and
 model bindings. If graph confirmation fails, local state is retained for retry.
+
+`AgentDefine(agent, instructions="", tools=None, procedures=None,
+constraints=None, default_scope="", description="")` stores what the agent IS on
+its `prov:SoftwareAgent` node: `memory:instructions` (a Procedure titled
+"<name> instructions", a new version when the text changes),
+`memory:capabilityManifest` (a Resource tagged `capability-manifest` holding
+`{"tools": [{"name", "server", "required", "probe", "activation": {"kiro",
+"claude-code", "codex"}}]}`), `memory:usesProcedure`, `memory:hasConstraint`,
+`memory:defaultScope` and `dcterms:description`. Only the parts passed change;
+`procedures` and `constraints` replace the linked sets (`[]` clears them).
+`AgentGet(agent)` returns that definition. `AgentAssume` returns it under
+`definition`, plus `scope_constraints` (ConstraintList of the bound scope,
+walking up), binds the agent's default scope when no scope is passed, and its
+`note` says to follow the instructions as the role, verify and activate each
+required tool, use the procedures and obey both constraint sets.
 
 Runs start and end only in these three tools. A new Interaction or graph-stored
 Episode links to the pane's run (`dcterms:isPartOf`) when that run is open and
