@@ -3619,8 +3619,11 @@ def AgentAssume(agent: str, scope: str = "", model: str = "",
     terminal-supplied variable), survives turns AND harness restarts within the
     pane, and does NOT affect other panes.
 
-    After assuming, load the scope's behavior: ConstraintList(scope_id,
-    scope_walk="up") and the scope's procedures.
+    The reply carries what the agent IS (``definition``: instructions, tools,
+    procedures, constraints and default scope, from AgentDefine) and the
+    constraints of the scope it now works on (``scope_constraints``). Follow
+    them as your role. With no scope argument, the agent's default scope is
+    bound, else the pane's current scope.
 
     Agent resolution: an actor/AG- id or full IRI must already exist as a
     prov:SoftwareAgent. A name resolves among the agents attached to YOUR
@@ -3631,7 +3634,8 @@ def AgentAssume(agent: str, scope: str = "", model: str = "",
         agent: Agent id (AG-xxxx / actor/AG-xxxx / IRI) or your agent name
             (e.g. "doc-writer").
         scope: Optional scope id (S-xxxx / IRI) or name (e.g. "Payments
-            Service"). Omit to keep the pane's current scope binding.
+            Service"). Omit to bind the agent's default scope, or keep the
+            pane's current scope when it has none.
         model: Optional, the model id driving THIS harness (e.g.
             "claude-opus-5"). The MCP server cannot detect it, so pass it here
             to attribute per-turn cost to your model. Omit and those records
@@ -3647,7 +3651,61 @@ def AgentAssume(agent: str, scope: str = "", model: str = "",
     resolved_agent, err = _resolve_agent_arg(agent)
     if err:
         return _jsonld(err, echo=echo)
-    return _jsonld(_assume_pane(resolved_agent, resolved_scope, model), echo=echo)
+    definition, def_error = None, ""
+    try:
+        definition = _agent_definition(resolved_agent["id"])
+    except Exception as exc:                                # noqa: BLE001
+        def_error = str(exc)[:200]
+    if resolved_scope is None and definition and definition.get("default_scope"):
+        # No scope asked for: the agent's own default scope.
+        ds = definition["default_scope"]
+        resolved_scope = {"id": ds["id"], "name": ds.get("name"),
+                          "note": "the agent's default scope"}
+    out = _assume_pane(resolved_agent, resolved_scope, model)
+    return _jsonld(_with_definition(out, resolved_agent, definition, def_error), echo=echo)
+
+
+def _is_defined(definition: dict | None) -> bool:
+    return bool(definition and (definition["instructions"].get("text") or definition["tools"]
+                                or definition["procedures"] or definition["constraints"]))
+
+
+def _with_definition(out: dict, agent: dict, definition: dict | None, def_error: str) -> dict:
+    """Add what the agent IS to AgentAssume's reply: its definition and the
+    constraints of the scope it now works on."""
+    name = agent.get("name") or "this agent"
+    if definition is not None:
+        definition = dict(definition)
+        definition.pop("tools_manifest", None)
+    out["definition"] = definition or {}
+    scope_constraints = []
+    if out.get("scope_id"):
+        try:
+            cl = json.loads(ConstraintList(scope_id=out["scope_id"], scope_walk="up"))
+            scope_constraints = [{"id": c.get("id"),
+                                  "text": c.get("description") or c.get("text") or ""}
+                                 for c in (cl.get("constraints") or [])]
+        except Exception as exc:                            # noqa: BLE001
+            out["scope_constraints_error"] = str(exc)[:200]
+    out["scope_constraints"] = scope_constraints
+    run_note = out.get("note", "")
+    if def_error:
+        out["definition_error"] = def_error
+    if _is_defined(definition):
+        out["note"] = (f"You are now {name}. Follow definition.instructions as your role, "
+                       "verify each required tool in definition.tools with its probe and "
+                       "activate it for this harness if missing, use definition.procedures, "
+                       "and obey definition.constraints and scope_constraints.")
+    else:
+        out["note"] = (f"You are now {name}, but no definition exists for it yet: no "
+                       "instructions, tools, procedures or constraints. Create one with "
+                       f"AgentDefine(\"{name}\", instructions=..., tools=[...], "
+                       "procedures=[...], constraints=[...], default_scope=...). "
+                       "Meanwhile obey scope_constraints.")
+    if not out.get("agent_run_id") and run_note:
+        # No run started (no scope bound): say so, it changes what to do next.
+        out["note"] += " " + run_note
+    return out
 
 
 def _release_pane() -> dict:
@@ -3741,6 +3799,240 @@ def SetModel(model: str, echo: bool = False, validate: bool = True) -> str:
     if run:
         out["agent_run_id"] = run["id"]
         out["previous_agent_run_id"] = run.get("previous_id")
+    return _jsonld(out, echo=echo)
+
+
+# ---------------------------------------------------------------------------
+# Agent definitions: what an agent IS (docs/design/agent-identity-and-agent-runs.md)
+# ---------------------------------------------------------------------------
+# Stored on the agent's prov:SoftwareAgent node, so AgentAssume can make a pane
+# become the agent on any machine from the graph alone:
+#   memory:instructions       -> Procedure  (role instructions, versioned)
+#   memory:capabilityManifest -> Resource   (tool list as JSON, versioned)
+#   memory:usesProcedure      -> Procedure* (skills and runbooks)
+#   memory:hasConstraint      -> Constraint* (apply wherever the agent works)
+#   memory:defaultScope       -> Scope
+#   dcterms:description       on the agent node
+
+_MANIFEST_TAG = "capability-manifest"
+
+
+def _tool_reply(raw: str) -> dict:
+    """Decode a tool's JSON reply; raise GraphError on an error reply."""
+    d = json.loads(raw) if isinstance(raw, str) else (raw or {})
+    if isinstance(d, dict) and d.get("error"):
+        raise GraphError(f"{d.get('error')}: {d.get('message') or d.get('hint') or ''}".strip(": "))
+    return d
+
+
+def _manifest_tools(text: str) -> list:
+    try:
+        doc = json.loads(text or "")
+    except (TypeError, ValueError):
+        return []
+    tools = doc.get("tools") if isinstance(doc, dict) else None
+    return tools if isinstance(tools, list) else []
+
+
+def _manifest_text(tools: list) -> str:
+    return json.dumps({"tools": tools}, indent=2, sort_keys=True)
+
+
+def _validate_tools(tools) -> list:
+    if not isinstance(tools, list):
+        raise GraphError("tools must be a list of objects")
+    out = []
+    for t in tools:
+        if not isinstance(t, dict) or not str(t.get("name") or "").strip():
+            raise GraphError("each tool needs a name: {\"name\", \"server\", "
+                             "\"required\", \"probe\", \"activation\"}")
+        act = t.get("activation") or {}
+        if not isinstance(act, dict):
+            raise GraphError(f"tool {t['name']!r}: activation must be an object "
+                             "keyed by harness (kiro, claude-code, codex)")
+        out.append({"name": str(t["name"]).strip(),
+                    "server": str(t.get("server") or ""),
+                    "required": bool(t.get("required", False)),
+                    "probe": str(t.get("probe") or ""),
+                    "activation": {str(k): str(v) for k, v in act.items()}})
+    return out
+
+
+def _agent_definition(agent_id: str) -> dict:
+    """The agent's definition as AgentGet returns it. Empty parts are empty."""
+    rows = _query_read(
+        f"MATCH (a:`{PROV_SOFTWARE_AGENT}` {{id: $aid}}) "
+        f"OPTIONAL MATCH (a)-[:`{MEMORY_INSTRUCTIONS}`]->(ip) "
+        f"OPTIONAL MATCH (a)-[:`{MEMORY_CAPABILITY_MANIFEST}`]->(mr) "
+        f"OPTIONAL MATCH (a)-[:`{MEMORY_DEFAULT_SCOPE}`]->(ds) "
+        f"RETURN a.id AS id, a.`{SCHEMA_NAME}` AS name, a.`{DCTERMS_DESC}` AS description, "
+        f"ip.id AS instructions_id, mr.id AS manifest_id, ds.id AS scope_id, "
+        f"ds.`{RDFS_LABEL}` AS scope_name LIMIT 1",
+        {"aid": agent_id})
+    if not rows:
+        raise GraphError(f"agent not found: {agent_id}")
+    r = rows[0]
+    out = {"agent_id": r["id"], "name": r.get("name") or "",
+           "description": r.get("description") or "",
+           "instructions": {"procedure_id": None, "version": 0, "text": ""},
+           "tools": [], "procedures": [], "constraints": [],
+           "default_scope": {"id": r.get("scope_id"), "name": r.get("scope_name")}
+                            if r.get("scope_id") else None}
+    if r.get("instructions_id"):
+        p = _tool_reply(ProcedureGet(procedure_id=r["instructions_id"]))
+        out["instructions"] = {"procedure_id": r["instructions_id"],
+                               "version": p.get("current_version") or 0,
+                               "text": p.get("body") or ""}
+    if r.get("manifest_id"):
+        m = _tool_reply(ResourceGet(resource_id=r["manifest_id"], include_content=True))
+        body = ((m.get("version") or {}).get("body") or m.get("content") or "")
+        out["tools"] = _manifest_tools(body)
+        out["tools_manifest"] = {"resource_id": r["manifest_id"],
+                                 "version": m.get("current_version") or 0}
+    procs = _query_read(
+        f"MATCH (a {{id: $aid}})-[:`{MEMORY_USES_PROCEDURE}`]->(p) "
+        f"RETURN p.id AS id, p.`{DCTERMS_TITLE}` AS title, "
+        f"p.`{DCTERMS_ABSTRACT}` AS summary ORDER BY p.id", {"aid": agent_id})
+    out["procedures"] = [{"id": x["id"], "title": x.get("title") or "",
+                          "summary": x.get("summary") or ""} for x in procs]
+    cons = _query_read(
+        f"MATCH (a {{id: $aid}})-[:`{MEMORY_HAS_CONSTRAINT}`]->(c) "
+        f"RETURN c.id AS id, c.`{DCTERMS_DESC}` AS text ORDER BY c.id", {"aid": agent_id})
+    out["constraints"] = [{"id": x["id"], "text": x.get("text") or ""} for x in cons]
+    return out
+
+
+def _link_one(agent_id: str, predicate: str, target_id: str | None) -> None:
+    """Make `target_id` the only `predicate` edge of the agent (None clears)."""
+    _query_write(f"MATCH (a {{id: $aid}})-[r:`{predicate}`]->() DELETE r", {"aid": agent_id})
+    if target_id:
+        _query_write(f"MATCH (a {{id: $aid}}), (t {{id: $tid}}) "
+                     f"MERGE (a)-[:`{predicate}`]->(t)", {"aid": agent_id, "tid": target_id})
+
+
+def _link_set(agent_id: str, predicate: str, label: str, refs: list, what: str) -> None:
+    """Replace the agent's `predicate` edges with `refs` (each must be a `label`)."""
+    ids = []
+    for ref in refs:
+        tid = _resolve_id(str(ref).strip())
+        found = _query_read(f"MATCH (t:`{label}` {{id: $tid}}) RETURN t.id AS id", {"tid": tid})
+        if not found:
+            raise GraphError(f"{what} not found: {ref}")
+        ids.append(tid)
+    _query_write(f"MATCH (a {{id: $aid}})-[r:`{predicate}`]->() DELETE r", {"aid": agent_id})
+    for tid in dict.fromkeys(ids):
+        _query_write(f"MATCH (a {{id: $aid}}), (t {{id: $tid}}) "
+                     f"MERGE (a)-[:`{predicate}`]->(t)", {"aid": agent_id, "tid": tid})
+
+
+@mcp.tool()
+@_handle_graph_errors
+def AgentDefine(agent: str, instructions: str = "", tools: Optional[list[dict]] = None,
+                procedures: Optional[list[str]] = None,
+                constraints: Optional[list[str]] = None,
+                default_scope: str = "", description: str = "",
+                echo: bool = False, validate: bool = True) -> str:
+    """Define what an agent IS, on its graph node, so AgentAssume can load it anywhere.
+
+    Every part is optional; only the parts you pass change.
+
+    Args:
+        agent: Agent id (AG-xxxx / actor/AG-xxxx / IRI) or name, resolved like
+            AgentAssume (a new name creates the agent).
+        instructions: The agent's role instructions (markdown). Stored as a
+            Procedure titled "<name> instructions"; a changed text adds a new
+            version, the same text adds none.
+        tools: The agent's tool list, each {"name", "server", "required",
+            "probe", "activation": {"kiro", "claude-code", "codex"}}. Stored as
+            a Resource tagged capability-manifest; a change adds a version.
+        procedures: Procedure ids the agent uses (skills, runbooks). Replaces
+            the current set; [] clears it; omit to leave it.
+        constraints: Constraint ids that apply to this agent wherever it
+            works. Replaces the current set; [] clears it; omit to leave it.
+        default_scope: Scope id or name AgentAssume binds when called without
+            a scope.
+        description: One line on what the agent is for.
+        echo: If false, omit echo (graph operations) from response
+        validate: If false, skip vocabulary validation
+    """
+    found, err = _resolve_agent_arg(agent)
+    if err:
+        return _jsonld(err, echo=echo)
+    aid, name = found["id"], found["name"]
+    scope_id = None
+    if default_scope and default_scope.strip():
+        sc, err = _resolve_scope_arg(default_scope)
+        if err:
+            return _jsonld(err, echo=echo)
+        scope_id = sc["id"]
+    current = _agent_definition(aid)
+    changed = []
+    if description and description.strip() != current["description"]:
+        _query_write(f"MATCH (a {{id: $aid}}) SET a.`{DCTERMS_DESC}` = $d",
+                     {"aid": aid, "d": description.strip()})
+        changed.append("description")
+    if instructions and instructions.strip():
+        ins = current["instructions"]
+        if not ins["procedure_id"]:
+            made = _tool_reply(ProcedureCreate(
+                title=f"{name} instructions", body=instructions,
+                scope_id=scope_id or ((current.get("default_scope") or {}).get("id"))))
+            _link_one(aid, MEMORY_INSTRUCTIONS, made["id"])
+            changed.append("instructions")
+        elif instructions != ins["text"]:
+            _tool_reply(ProcedureUpdate(procedure_id=ins["procedure_id"],
+                                        expected_version=ins["version"], body=instructions))
+            changed.append("instructions")
+    if tools is not None:
+        clean = _validate_tools(tools)
+        text = _manifest_text(clean)
+        man = current.get("tools_manifest")
+        if not man:
+            made = _tool_reply(ResourceCreate(
+                content_body=text, format="application/json",
+                title=f"{name} capability manifest",
+                summary=f"Tools the {name} agent needs and how to activate them per harness",
+                tags=[_MANIFEST_TAG],
+                scope_id=scope_id or ((current.get("default_scope") or {}).get("id"))))
+            _link_one(aid, MEMORY_CAPABILITY_MANIFEST, made["id"])
+            changed.append("tools")
+        elif _manifest_text(current["tools"]) != text:
+            _tool_reply(ResourceUpdate(resource_id=man["resource_id"],
+                                       expected_version=man["version"], content_body=text))
+            changed.append("tools")
+    if procedures is not None:
+        _link_set(aid, MEMORY_USES_PROCEDURE, MEMORY_PROCEDURE, procedures, "procedure")
+        changed.append("procedures")
+    if constraints is not None:
+        _link_set(aid, MEMORY_HAS_CONSTRAINT, MEMORY_CONSTRAINT, constraints, "constraint")
+        changed.append("constraints")
+    if scope_id and scope_id != ((current.get("default_scope") or {}).get("id")):
+        _link_one(aid, MEMORY_DEFAULT_SCOPE, scope_id)
+        changed.append("default_scope")
+    out = _agent_definition(aid)
+    out.pop("tools_manifest", None)
+    out["changed"] = changed
+    out["minted"] = found.get("minted", False)
+    return _jsonld(out, echo=echo)
+
+
+@mcp.tool()
+@_handle_graph_errors
+def AgentGet(agent: str, echo: bool = False, validate: bool = True) -> str:
+    """Return an agent's definition: description, instructions (text and
+    version), tools, procedures, constraints and default scope.
+
+    Args:
+        agent: Agent id (AG-xxxx / actor/AG-xxxx / IRI) or name, resolved like
+            AgentAssume.
+        echo: If false, omit echo (graph operations) from response
+        validate: If false, skip vocabulary validation
+    """
+    found, err = _resolve_agent_arg(agent)
+    if err:
+        return _jsonld(err, echo=echo)
+    out = _agent_definition(found["id"])
+    out.pop("tools_manifest", None)
     return _jsonld(out, echo=echo)
 
 
