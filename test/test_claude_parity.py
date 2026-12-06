@@ -1904,7 +1904,7 @@ def test_local_ids_never_reach_the_graph(tmp_path, monkeypatch, capsys):
             "_query": lambda *a, **k: queries.append(a) or [],
             "_tier_to_s3": lambda text, eid, kind: (text, None),
             "_generate_abstract": lambda text: "abstract",
-            "_create_interaction_deferred": lambda batch, summary=None: "int-1",
+            "_create_interaction_deferred": lambda batch, summary=None, **_run: "int-1",  # session_id, agent_run_id
             "_store_jsonld_deferred": lambda *a, **k: None,
             "chain_append_episode": lambda *a, **k: None}.items():
         monkeypatch.setattr(graph, name, fake)
@@ -1941,7 +1941,7 @@ def _stop_with_a_graph(tmp_path, monkeypatch, mode, query):
             "_query": query,
             "_tier_to_s3": lambda text, eid, kind: (text, None),
             "_generate_abstract": lambda text: "abstract",
-            "_create_interaction_deferred": lambda batch, summary=None: "int-1",
+            "_create_interaction_deferred": lambda batch, summary=None, **_run: "int-1",  # session_id, agent_run_id
             "_store_jsonld_deferred": lambda doc, *a, **k: stored.append(doc),
             "chain_append_episode": lambda *a, **k: None}.items():
         monkeypatch.setattr(graph, name, fake)
@@ -2210,7 +2210,7 @@ def test_ids_without_the_graph_address_never_reach_the_graph(
             "_query": lambda *a, **k: [],
             "_tier_to_s3": lambda text, eid, kind: (text, None),
             "_generate_abstract": lambda text: "abstract",
-            "_create_interaction_deferred": lambda batch, summary=None: "int-1",
+            "_create_interaction_deferred": lambda batch, summary=None, **_run: "int-1",  # session_id, agent_run_id
             "_store_jsonld_deferred": lambda *a, **k: None,
             "chain_append_episode": lambda *a, **k: None}.items():
         monkeypatch.setattr(graph, name, fake)

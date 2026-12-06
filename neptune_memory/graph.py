@@ -228,6 +228,11 @@ _JSONLD_CONTEXT = {
     "abstract":    DCTERMS_ABSTRACT,
     "created":     {"@id": DCTERMS_CREATED, "@type": "xsd:dateTime"},
     "modified":    {"@id": DCTERMS_MODIFIED, "@type": "xsd:dateTime"},
+    "startedAt":   {"@id": PROV_STARTED_AT_TIME, "@type": "xsd:dateTime"},
+    "endedAt":     {"@id": PROV_ENDED_AT_TIME, "@type": "xsd:dateTime"},
+    "surface_fingerprint": MEMORY_SURFACE_FINGERPRINT,
+    "context_fingerprint": MEMORY_CONTEXT_FINGERPRINT,
+    "version": MEMORY_VERSION,
     "source":      {"@id": DCTERMS_SOURCE, "@type": "@id"},
     "format":      DCTERMS_FORMAT,
     "creator":     DCTERMS_CREATOR,
@@ -2112,7 +2117,13 @@ class CypherBatch:
         self._stmts: list[str] = []
         self._params: dict = {}
         self._seq = 0
+        self._expected_node_ids: set[str] = set()
         self._last_is_with = False  # embed_deferred sets True; add() resets
+
+    def expect_node(self, node_id: str) -> "CypherBatch":
+        """Require execute() to confirm that a deferred node now exists."""
+        self._expected_node_ids.add(node_id)
+        return self
 
     def add(self, cypher: str, params: dict | None = None) -> "CypherBatch":
         _check_destructive(cypher)
@@ -2169,16 +2180,27 @@ class CypherBatch:
         """Return (combined_cypher, combined_params) without executing."""
         if not self._stmts:
             return ("", {})
-        joined = "\nWITH 1 AS _\n".join(self._stmts)
+        statements = list(self._stmts)
+        params = dict(self._params)
+        if self._expected_node_ids:
+            key = "_expected_node_ids"
+            statements.append(
+                f"UNWIND ${key} AS expected_id "
+                "MATCH (expected {id: expected_id}) "
+                "RETURN collect(expected.id) AS confirmed_node_ids"
+            )
+            params[key] = sorted(self._expected_node_ids)
+        joined = "\nWITH 1 AS _\n".join(statements)
         # Neptune requires the query to end with RETURN or an update clause.
         # embed_deferred ends with WITH for chaining — if it's the last
         # statement, append a terminal RETURN so Neptune accepts the query.
-        if self._last_is_with:
+        # Not needed when the confirmation statement above already ends in RETURN.
+        if self._last_is_with and not self._expected_node_ids:
             joined += "\nRETURN 1 AS _batch_ok"
-        return (joined, dict(self._params))
+        return (joined, params)
 
     def execute(self, *, retry_on_conflict: bool = False) -> list[dict]:
-        """Execute all accumulated statements as one atomic request.
+        """Execute all statements atomically and confirm deferred node writes.
 
         retry_on_conflict: If True, retry the entire batch on Neptune
         ConflictException.  Safe because the batch is atomic — either
@@ -2187,8 +2209,13 @@ class CypherBatch:
         cypher, params = self.build()
         if not cypher:
             return []
-        return _query(cypher, params if params else None,
+        rows = _query(cypher, params if params else None,
                       retry_on_conflict=retry_on_conflict)
+        if self._expected_node_ids:
+            confirmed = set((rows[0].get("confirmed_node_ids") or []) if rows else [])
+            if confirmed != self._expected_node_ids:
+                raise GraphError("Deferred batch did not create all expected graph nodes")
+        return rows
 
     def __len__(self):
         return len(self._stmts)
@@ -2217,6 +2244,8 @@ _LOCAL_PREFIX_MAP = {
     # no @id — without this row those nodes are only addressable by full IRI
     # (ScopeAddMember(entity="X-...") failed on live SourceRegistration nodes).
     "X-": "entity",
+    # AgentRuns: agent-run/AR-{hex8}.
+    "AR-": "agent-run",
 }
 
 def _resolve_id(id_str):
@@ -2751,8 +2780,14 @@ def _validate_jsonld_doc(doc: dict, ctx: dict) -> list[str]:
 _CREATE_GUARD_NONCE = MEMORY_WRITER_NONCE
 
 
-def _store_jsonld(doc: dict, validate: bool, embed: bool = True) -> dict:
-    """Store a JSON-LD document as a graph node with edges."""
+def _store_jsonld(doc: dict, validate: bool, embed: bool = True,
+                  interaction_id: str | None = None) -> dict:
+    """Store a JSON-LD document as a graph node with edges.
+
+    interaction_id pins provenance to an Interaction the caller already created
+    for a captured execution context (see _interaction_for_context). Omitted,
+    the Interaction is created here from the live context as before.
+    """
     ctx = {**_JSONLD_CONTEXT, **doc.get("@context", {})}
     if "@base" not in ctx:
         ctx["@base"] = f"{_graph_endpoint()}/"
@@ -2815,8 +2850,14 @@ def _store_jsonld(doc: dict, validate: bool, embed: bool = True) -> dict:
     # Session MERGE + id/seq allocation only. The Interaction itself is
     # created INSIDE the guarded batch below, gated on the entity CREATE,
     # so a failed create leaves no orphan Interaction (W25).
-    _iprep = _prepare_interaction(f"store:{tool_hint}")
-    iid = _iprep["iid"] if _iprep is not None else None
+    # interaction_id: the caller already created the Interaction for a captured
+    # execution context (_interaction_for_context); link to it instead.
+    if interaction_id:
+        _iprep = None
+        iid = interaction_id
+    else:
+        _iprep = _prepare_interaction(f"store:{tool_hint}")
+        iid = _iprep["iid"] if _iprep is not None else None
 
     props = {"id": node_id}
     edges = []
@@ -2937,6 +2978,11 @@ def _store_jsonld(doc: dict, validate: bool, embed: bool = True) -> dict:
     # no Interaction is created.
     if _iprep is not None:  # non-agent process: no Interaction
         batch.add(*_interaction_create_stmt(_iprep, gate_id=node_id))
+    elif iid:
+        # Caller-supplied Interaction (interaction_id): link to it.
+        batch.add(
+            f"MATCH (n {{id: $nid}}), (i {{id: $iid}}) CREATE (n)-[:`{PROV_GENERATED_BY}`]->(i)",
+            {"nid": node_id, "iid": iid})
     for edge_type, target_id in edges:
         _validate_iri_for_cypher(edge_type)
         batch.add(
@@ -3045,6 +3091,12 @@ def _store_jsonld(doc: dict, validate: bool, embed: bool = True) -> dict:
                 f"reference_target_missing: {node_id} — one or more "
                 f"reference targets do not exist"
             )
+
+    # A new Procedure / Resource / Constraint changes this scope's effective
+    # context, which is exactly what the fingerprint is meant to detect. Drop the
+    # cache so the next AgentAssume or SetModel records the new digest.
+    if label in _CONTEXT_BEARING_TYPES or any(t in _CONTEXT_BEARING_TYPES for t in type_iris):
+        invalidate_context_fingerprint_cache()
 
     result = {"id": node_id, "type": label, "interaction": iid}
     if opening_episode_id:
@@ -3365,7 +3417,9 @@ def _new_interaction_id() -> str:
 
 def _create_interaction_deferred(batch: CypherBatch, summary: str = "",
                                  seq: int | None = None,
-                                 iid: str | None = None) -> str | None:
+                                 iid: str | None = None, *,
+                                 session_id: str | None = None,
+                                 agent_run_id: str | None = None) -> str | None:
     """Append Interaction + Session creation to batch. Returns pre-generated IID.
 
     ``iid``: use this pre-minted id (from _new_interaction_id) instead of
@@ -3384,7 +3438,7 @@ def _create_interaction_deferred(batch: CypherBatch, summary: str = "",
         seq: If provided, use this sequence number. If None, auto-increment
              the global counter (use None only when NOT inside a retry loop).
     """
-    sid = _get_session_id()
+    sid = session_id or _get_session_id()
     if sid is None:
         return None  # non-agent process: no session, no interaction
     global _interaction_seq
@@ -3401,20 +3455,41 @@ def _create_interaction_deferred(batch: CypherBatch, summary: str = "",
         f"ON CREATE SET s.`{DCTERMS_CREATED}` = datetime($ts) "
         f"WITH s MATCH (a {{id: $aid}}) MERGE (s)-[:`{PROV_ATTRIBUTED_TO}`]->(a)",
         {"sid": sid, "aid": aid, "ts": ts})
-    # Session → Person (skip if no user identity; no Agent→Person — see _next_interaction comment)
+    # Session → Person. Skipped when there is no user identity, and
+    # deliberately no Agent → Person: the agent node is graph-wide, so on a
+    # multi-user graph that edge accumulates one per human. The delegation
+    # record is the per-run (AgentRun)-[wasAssociatedWith]->(person) edge
+    # written by agent_runs.start_agent_run, plus this Session → Person edge.
     if pid:
         batch.add(
             f"MATCH (s:`{MEMORY_SESSION}` {{id: $sid}}), (p {{id: $pid}}) "
             f"MERGE (s)-[:`{PROV_ATTRIBUTED_TO}`]->(p)",
             {"sid": sid, "pid": pid})
-    batch.add(
-        f"MATCH (s {{id: $sid}}), (a {{id: $aid}}) "
-        f"CREATE (n:`{MEMORY_INTERACTION}` {{id: $iid, `{MEMORY_SESSION_ID}`: $sid, "
-        f"  `{MEMORY_SEQ}`: $seq, `{DCTERMS_DESC}`: $summary, `{DCTERMS_CREATED}`: datetime($ts)}}) "
-        f"CREATE (n)-[:`{DCTERMS_IS_PART_OF}`]->(s) "
-        f"CREATE (n)-[:`{PROV_ATTRIBUTED_TO}`]->(a)",
-        {"sid": sid, "aid": aid, "iid": iid,
-         "seq": seq, "summary": summary, "ts": ts})
+    run_id = (agent_run_id if agent_run_id is not None
+              else _active_agent_run())
+    if run_id:
+        batch.add(
+            f"MATCH (s {{id: $sid}}), (a {{id: $aid}}), "
+            f"(run {{id: $run}}) "
+            f"WHERE {run_label_predicate('run')} AND run.`{PROV_ENDED_AT_TIME}` IS NULL "
+            f"MATCH (run)-[:`{DCTERMS_IS_PART_OF}`]->(s) "
+            f"CREATE (n:`{MEMORY_INTERACTION}` {{id: $iid, `{MEMORY_SESSION_ID}`: $sid, "
+            f"  `{MEMORY_SEQ}`: $seq, `{DCTERMS_DESC}`: $summary, `{DCTERMS_CREATED}`: datetime($ts)}}) "
+            f"CREATE (n)-[:`{DCTERMS_IS_PART_OF}`]->(s) "
+            f"CREATE (n)-[:`{DCTERMS_IS_PART_OF}`]->(run) "
+            f"CREATE (n)-[:`{PROV_ATTRIBUTED_TO}`]->(a)",
+            {"sid": sid, "aid": aid, "iid": iid, "run": run_id,
+             "seq": seq, "summary": summary, "ts": ts})
+    else:
+        batch.add(
+            f"MATCH (s {{id: $sid}}), (a {{id: $aid}}) "
+            f"CREATE (n:`{MEMORY_INTERACTION}` {{id: $iid, `{MEMORY_SESSION_ID}`: $sid, "
+            f"  `{MEMORY_SEQ}`: $seq, `{DCTERMS_DESC}`: $summary, `{DCTERMS_CREATED}`: datetime($ts)}}) "
+            f"CREATE (n)-[:`{DCTERMS_IS_PART_OF}`]->(s) "
+            f"CREATE (n)-[:`{PROV_ATTRIBUTED_TO}`]->(a)",
+            {"sid": sid, "aid": aid, "iid": iid,
+             "seq": seq, "summary": summary, "ts": ts})
+    batch.expect_node(iid)
     return iid
 
 
@@ -3912,7 +3987,12 @@ def _ensure_agent_node():
     global _agent_node_id_cached
     if _agent_node_id_cached:
         return _agent_node_id_cached
-    agent_name = os.environ.get("NEPTUNE_MEMORY_AGENT_NAME", "kiro-cli")
+    # NEPTUNE_MEMORY_AGENT_NAME is the canonical var (set by the MCP server);
+    # the hooks set NEPTUNE_MEMORY_AGENT. Accept either so hook-written and
+    # server-written provenance attribute to the same agent node.
+    agent_name = (os.environ.get("NEPTUNE_MEMORY_AGENT_NAME")
+                  or os.environ.get("NEPTUNE_MEMORY_AGENT")
+                  or "kiro-cli")
     aid = _agent_node_id()
     rows = _query_write(
         f"MERGE (a:`{PROV_SOFTWARE_AGENT}` {{`{SCHEMA_NAME}`: $name}}) "
@@ -3958,6 +4038,125 @@ def _ensure_person_node() -> str | None:
     _person_node_id_cached = rows[0]["id"]
     return _person_node_id_cached
 
+# The effective-context fingerprint is a multi-hop query over the scope chain's
+# procedures, manifests, and constraints. Reconciliation runs on EVERY graph
+# write, so recomputing it per write made the fingerprint the most expensive
+# part of a tool call. Cache per (scope, session) and invalidate whenever this
+# process changes something the fingerprint covers, or on a lifecycle change.
+# Limitation, deliberately accepted: a context edit made by ANOTHER process is
+# picked up at the next lifecycle event, not mid-session. That delays a rotation
+# rather than fabricating one.
+_context_fp_cache: dict[tuple[str, str], str] = {}
+_context_fp_lock = threading.Lock()
+
+_CONTEXT_BEARING_TYPES = frozenset({
+    MEMORY_PROCEDURE, MEMORY_PROC_VER, MEMORY_RESOURCE, MEMORY_RESOURCE_VER,
+    MEMORY_CONSTRAINT,
+})
+
+
+def invalidate_context_fingerprint_cache() -> None:
+    """Drop cached context fingerprints (lifecycle or context change)."""
+    with _context_fp_lock:
+        _context_fp_cache.clear()
+
+
+def _effective_context_fingerprint_cached(scope_id: str, *, query=None) -> str:
+    from . import agent_runs
+    try:
+        session = _get_session_id()
+    except Exception:
+        session = ""
+    key = (scope_id, session)
+    with _context_fp_lock:
+        cached = _context_fp_cache.get(key)
+    if cached is not None:
+        return cached
+    value = agent_runs.effective_context_fingerprint(
+        scope_id, query=query or _query)
+    with _context_fp_lock:
+        _context_fp_cache[key] = value
+    return value
+
+
+def _local_active_run_id() -> str | None:
+    """The persisted active run id, but ONLY if it belongs to THIS graph.
+
+    Run ids are persisted in host state as full IRIs whose authority is the graph
+    endpoint, so a pointer written while talking to one deployment is a dangling
+    reference on the next. Handing it back makes every write fail late and opaquely:
+    the deferred batch references an AgentRun that does not exist here and reports
+    "Deferred batch did not create all expected graph nodes", naming neither the run
+    nor the graph.
+
+    A string comparison, deliberately — no query. The endpoint is in the IRI, so
+    belonging is decidable without a round trip, and this runs on the write path.
+    """
+    from . import agent_runs
+    run_id = agent_runs.active_run_id()
+    if not run_id:
+        return None
+    try:
+        endpoint = _graph_endpoint()
+    except Exception:                                       # noqa: BLE001
+        return run_id          # cannot tell; leave existing behaviour untouched
+    return run_id if run_id.startswith(f"{endpoint}/") else None
+
+
+def _bound_agent_iri() -> str:
+    """Full IRI of the bound prov:SoftwareAgent, or "" when only a name is known.
+
+    Read from attribution.current_agent_binding() (pane-agent file, else
+    NEPTUNE_MEMORY_AGENT_IRI). No graph call. Best-effort: a failure degrades
+    to the name-only Persona shape, never to a failed write.
+    """
+    from .attribution import current_agent_binding
+    try:
+        iri = (current_agent_binding().get("iri") or "").strip()
+        return _resolve_id(iri) if iri else ""
+    except Exception:                                       # noqa: BLE001
+        return ""
+
+
+def _run_person_id() -> str | None:
+    """The Person a new AgentRun is also wasAssociatedWith, or None.
+
+    None when no login resolves or the lookup fails: the run is then created
+    without the person edge rather than not at all.
+    """
+    try:
+        return _ensure_person_node()
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+def _active_agent_run(session_id: str | None = None) -> str | None:
+    """The pane's active AgentRun for a write to link to, or None.
+
+    Lookup only. Runs start and end in AgentAssume, AgentRelease and SetModel;
+    no ordinary write starts, rotates or closes one. A write links to the
+    pane's run only when that run is in this graph, still open and part of
+    the write's Session; otherwise it links to no run and proceeds exactly as
+    it would without the feature.
+    """
+    run_id = _local_active_run_id()
+    if not run_id:
+        return None
+    session_id = session_id or _get_session_id()
+    if not session_id:
+        return None
+    try:
+        rows = _query_read(
+            f"MATCH (run {{id: $run}}) "
+            f"WHERE {run_label_predicate('run')} AND run.`{PROV_ENDED_AT_TIME}` IS NULL "
+            f"MATCH (run)-[:`{DCTERMS_IS_PART_OF}`]->(s {{id: $sid}}) "
+            f"RETURN run.id AS id LIMIT 1",
+            {"run": run_id, "sid": session_id})
+    except Exception:                                       # noqa: BLE001
+        return None            # cannot confirm the run: write without it
+    return rows[0]["id"] if rows else None
+
+
 def _ensure_session_node() -> str | None:
     """MERGE the current Session node (no edges) and return its id.
 
@@ -3976,7 +4175,8 @@ def _ensure_session_node() -> str | None:
     return sid
 
 
-def _prepare_interaction(summary: str = "") -> dict | None:
+def _prepare_interaction(summary: str = "", *, session_id: str | None = None,
+                         agent_run_id: str | None = None) -> dict | None:
     """Session/agent prep + Interaction id/seq allocation (no Interaction write).
 
     MERGEs the Session node and its attribution edges (idempotent, safe to
@@ -3984,18 +4184,27 @@ def _prepare_interaction(summary: str = "") -> dict | None:
     and a fresh Interaction id, and returns everything needed to build the
     Interaction CREATE statement via _interaction_create_stmt().
 
+    session_id / agent_run_id let a caller that ALREADY captured its execution
+    context (the stop hook, from the turn-start record) pin the Interaction to
+    that context instead of re-resolving it. Re-resolving in a later process is
+    what split one turn's provenance across two runs. agent_run_id="" states
+    "no open run" explicitly. Otherwise the pane's open AgentRun, if any, is
+    looked up here (never started or rotated).
+
     MAINTENANCE NOTE: edges are created outside _store_edge due to the
     recursion constraint (_store_jsonld → _next_interaction → _store_jsonld
     would be infinite). Edge types created here and in
     _interaction_create_stmt:
       - prov:wasAttributedTo (Session→Agent, Session→Person, Interaction→Agent)
-      - dcterms:isPartOf (Interaction→Session)
+      - dcterms:isPartOf (Interaction→Session, Interaction→AgentRun)
     Agent→Person actedOnBehalfOf is deliberately omitted — the agent node is
     graph-wide (one per name), so on multi-user graphs it would accumulate
-    edges to every human. Session→Person is session-scoped and sufficient.
+    edges to every human. The delegation record is per invocation: the
+    AgentRun's wasAssociatedWith -> person edge (agent_runs.start_agent_run)
+    and the session-scoped Session→Person edge written here.
     If _store_edge validation rules change, verify these edges still comply.
     """
-    sid = _get_session_id()
+    sid = session_id or _get_session_id()
     if sid is None:
         return None  # non-agent process: no session, no interaction
     global _interaction_seq
@@ -4026,8 +4235,12 @@ def _prepare_interaction(summary: str = "") -> dict | None:
             f"MERGE (s)-[:`{PROV_ATTRIBUTED_TO}`]->(a)",
             {"sid": sid, "aid": aid, "ts": ts},
             retry_on_conflict=True)
+    # The active run is captured at write time; no later reconstruction from
+    # mutable scope/model state is permitted.
+    run_id = (agent_run_id if agent_run_id is not None
+              else _active_agent_run(sid))
     return {"sid": sid, "aid": aid, "iid": iid, "seq": seq,
-            "summary": summary, "ts": ts}
+            "summary": summary, "ts": ts, "run": run_id or None}
 
 
 def _interaction_create_stmt(prep: dict, gate_id: str | None = None) -> tuple[str, dict]:
@@ -4036,7 +4249,9 @@ def _interaction_create_stmt(prep: dict, gate_id: str | None = None) -> tuple[st
     If gate_id is given, the statement first MATCHes the node with that id
     and also creates (gate)-[prov:wasGeneratedBy]->(Interaction); a zero-row
     MATCH (gate node absent, e.g. a guarded CREATE that wrote nothing)
-    writes no Interaction at all.
+    writes no Interaction at all. With an active AgentRun in prep the
+    Interaction is also dcterms:isPartOf that run, and the run must be open
+    and part of the same Session for the CREATE to fire.
     """
     params = {"sid": prep["sid"], "aid": prep["aid"], "iid": prep["iid"],
               "seq": prep["seq"], "summary": prep["summary"], "ts": prep["ts"]}
@@ -4045,33 +4260,63 @@ def _interaction_create_stmt(prep: dict, gate_id: str | None = None) -> tuple[st
         params["gid"] = gate_id
     else:
         match = "MATCH (s {id: $sid}), (a {id: $aid}) "
+    run_edge = ""
+    if prep.get("run"):
+        params["run"] = prep["run"]
+        match = (match.rstrip() + f", (run {{id: $run}}) "
+                 f"WHERE {run_label_predicate('run')} AND run.`{PROV_ENDED_AT_TIME}` IS NULL "
+                 f"MATCH (run)-[:`{DCTERMS_IS_PART_OF}`]->(s) ")
+        run_edge = f" CREATE (n)-[:`{DCTERMS_IS_PART_OF}`]->(run)"
     cypher = (
         f"{match}"
         f"CREATE (n:`{MEMORY_INTERACTION}` {{id: $iid, `{MEMORY_SESSION_ID}`: $sid, "
         f"  `{MEMORY_SEQ}`: $seq, `{DCTERMS_DESC}`: $summary, `{DCTERMS_CREATED}`: datetime($ts)}}) "
         f"CREATE (n)-[:`{DCTERMS_IS_PART_OF}`]->(s) "
-        f"CREATE (n)-[:`{PROV_ATTRIBUTED_TO}`]->(a)")
+        f"CREATE (n)-[:`{PROV_ATTRIBUTED_TO}`]->(a)"
+        f"{run_edge}")
     if gate_id is not None:
         cypher += f" CREATE (g)-[:`{PROV_GENERATED_BY}`]->(n)"
     return cypher, params
 
 
-def _next_interaction(summary: str = "") -> str | None:
+def _next_interaction(summary: str = "", *, session_id: str | None = None,
+                      agent_run_id: str | None = None) -> str | None:
     """Create an Interaction node for the current tool call, return its id.
 
-    Thin wrapper: _prepare_interaction (Session MERGE + id/seq) then the
-    Interaction CREATE as its own query. Callers that need the Interaction
-    to commit atomically with (and only with) their write use the two
-    halves directly — see _store_jsonld.
+    Thin wrapper: _prepare_interaction (Session MERGE + id/seq + active run)
+    then the Interaction CREATE as its own query. Callers that need the
+    Interaction to commit atomically with (and only with) their write use the
+    two halves directly — see _store_jsonld. session_id / agent_run_id: see
+    _prepare_interaction.
     """
-    prep = _prepare_interaction(summary)
+    prep = _prepare_interaction(summary, session_id=session_id,
+                                agent_run_id=agent_run_id)
     if prep is None:
         return None  # non-agent process: no session, no interaction
     cypher, params = _interaction_create_stmt(prep)
     # retry_on_conflict=True is safe: on ConflictException the entire
     # transaction is rolled back and the fresh interaction ID is unique.
-    _query_write(cypher, params, retry_on_conflict=True)
+    rows = _query_write(cypher + " RETURN n.id AS id", params, retry_on_conflict=True)
+    # Confirm the write landed. A silently missing Interaction breaks the
+    # provenance chain for everything written in this call.
+    if not rows or rows[0].get("id") != prep["iid"]:
+        qualifier = ("active AgentRun is missing or closed" if prep.get("run")
+                     else "write was not confirmed")
+        raise GraphError(f"Interaction creation failed: {qualifier}")
     return prep["iid"]
+
+
+def _interaction_for_context(summary: str, *, session_id: str,
+                             agent_run_id: str = "") -> str:
+    """Interaction pinned to an already-captured Session and AgentRun.
+
+    For infrastructure writes that record an observation about a turn that has
+    already happened (the stop hook's Episode). Uses the captured context and
+    never rotates the run, so the Episode and the Interaction that generated it
+    cannot land on different runs.
+    """
+    return _next_interaction(summary, session_id=session_id,
+                             agent_run_id=agent_run_id or "")
 
 # ---------------------------------------------------------------------------
 # Embedding providers (Titan is the backwards-compatible default)
