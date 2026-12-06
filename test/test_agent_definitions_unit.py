@@ -293,3 +293,20 @@ def test_an_undefined_agent_still_assumes_and_is_told_how_to_define_itself(fake,
     assert "no definition exists for it yet" in r["note"]
     assert "AgentDefine(" in r["note"]
     assert assume["scope"] is None, "no default scope, none bound"
+
+
+def test_scope_reference_accepts_the_path_form_every_tool_prints(monkeypatch):
+    """scope/S-xxxx (as printed by every tool and kept in projects.json) is an id,
+    not a name: it must resolve the scope, not fall through to a name search."""
+    from neptune_memory import graph, server
+    monkeypatch.setattr(graph, "_graph_endpoint", lambda: "https://g.example")
+    seen = {}
+
+    def read(q, params=None):
+        seen.update(params or {})
+        return [{"id": "https://g.example/scope/S-0123456789ab", "name": "Dev"}]
+    monkeypatch.setattr(server, "_query_read", read)
+    for ref in ("scope/S-0123456789ab", "S-0123456789ab", "https://g.example/scope/S-0123456789ab"):
+        found, err = server._resolve_scope_arg(ref)
+        assert err is None and found["name"] == "Dev", ref
+        assert seen["sid"].endswith("scope/S-0123456789ab")

@@ -3326,7 +3326,7 @@ def _resolve_scope_arg(scope: str) -> tuple[dict | None, dict | None]:
     can pick without another round trip.
     """
     q = (scope or "").strip()
-    if re.match(r"^(S-[0-9a-f]+|https?://)", q):
+    if re.match(r"^((scope/)?S-[0-9a-f]+|https?://)", q):  # scope/S-… is the form every tool prints
         sid = _resolve_id(q)
         rows = _query_read("MATCH (s {id: $sid}) RETURN s.id AS id, "
                            f"s.`{RDFS_LABEL}` AS name LIMIT 1", {"sid": sid})
