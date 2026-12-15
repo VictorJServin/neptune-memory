@@ -3383,3 +3383,157 @@ class TestToolHookEntrypoint:
         _fire({"hook_event_name": "Stop", "assistant_text": "r",
                "parent_session_key": key}, data_dir)
         assert not nmcore._tool_spool_path(key).exists()
+
+
+# ============================================================================
+# Folder from KiroCrew's transcript — chats the dashboard never showed us
+# ============================================================================
+
+
+def _transcript(session_key: str, first_line) -> Path:
+    """Write a KiroCrew transcript whose first line is *first_line*."""
+    d = nmcore.kirocrew_config_dir() / "sessions"
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / (nmcore._TRANSCRIPT_STEM_RE.sub("_", session_key) + ".jsonl")
+    head = first_line if isinstance(first_line, (str, bytes)) else json.dumps(first_line)
+    body = head.encode() if isinstance(head, str) else head
+    path.write_bytes(body + b"\n" + json.dumps({"role": "user", "text": "hi"}).encode() + b"\n")
+    return path
+
+
+def _folders(rows) -> None:
+    d = nmcore.kirocrew_config_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "folders.json").write_text(json.dumps(rows))
+
+
+class TestFolderFromTranscript:
+    """A Bot's own chat never reaches the dashboard chip, so its folder is read
+    from KiroCrew's transcript metadata."""
+
+    KEY = "dashboard:chat-1-1000"
+
+    def _bind_folder(self):
+        nmcore.save_bindings({**nmcore.DEFAULT_BINDINGS,
+                              "folders": {"f0000folder1": "scope/S-0000f00acafe"}})
+
+    def test_an_unseen_chat_resolves_through_its_transcript(self, data_dir):
+        self._bind_folder()
+        _folders([{"id": "f0000folder1", "name": "Bot"}])
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": "f0000folder1"})
+        why = nmcore.explain_scope(self.KEY)
+        assert why["scope_id"] == "scope/S-0000f00acafe"
+        assert why["source"] == "folder"
+        assert why["detail"] == "Bot"
+
+    def test_the_answer_is_recorded_so_later_turns_hit_the_map(self, data_dir):
+        _folders([{"id": "f0000folder1", "name": "Bot"}])
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": "f0000folder1"})
+        nmcore.session_folder(self.KEY)
+        m = nmcore.read_json(data_dir / "session-folder.json", {})
+        assert m[self.KEY]["folder_id"] == "f0000folder1"
+
+    def test_the_dashboards_record_wins_over_the_transcript(self, data_dir):
+        nmcore.remember_session_context(self.KEY, "folder-new")
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": "folder-old"})
+        assert nmcore.session_folder(self.KEY)["folder_id"] == "folder-new"
+
+    def test_a_top_level_chat_is_in_no_folder_and_records_nothing(self, data_dir):
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": ""})
+        assert nmcore.transcript_folder(self.KEY) == ""
+        assert nmcore.session_folder(self.KEY)["folder_id"] == ""
+        assert not (data_dir / "session-folder.json").exists()
+
+    @pytest.mark.parametrize("first_line", [
+        b"\xff\xfe not utf-8",
+        "{not json",
+        {"role": "user", "text": "no metadata line"},
+        {"_type": "metadata", "folder_id": 42},
+        ["a", "list"],
+    ])
+    def test_an_unreadable_transcript_reads_as_unknown(self, data_dir, first_line):
+        _transcript(self.KEY, first_line)
+        assert nmcore.transcript_folder(self.KEY) is None
+        assert nmcore.session_folder(self.KEY)["folder_id"] == ""
+
+    def test_no_transcript_reads_as_unknown(self, data_dir):
+        assert nmcore.transcript_folder(self.KEY) is None
+
+    def test_an_unresolved_folder_name_is_not_recorded(self, data_dir):
+        """folders.json unreadable or missing the row: the folder still
+        applies this turn, but nothing is cached, so the name is picked up
+        on a later turn instead of staying empty in the map."""
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": "f0000folder1"})
+        got = nmcore.session_folder(self.KEY)
+        assert got == {"folder_id": "f0000folder1", "folder_name": ""}
+        assert not (data_dir / "session-folder.json").exists()
+        _folders([{"id": "f0000folder1", "name": "Bot"}])
+        assert nmcore.session_folder(self.KEY)["folder_name"] == "Bot"
+        m = nmcore.read_json(data_dir / "session-folder.json", {})
+        assert m[self.KEY] == {"folder_id": "f0000folder1", "folder_name": "Bot"}
+
+    def test_a_sweep_with_a_preloaded_map_reads_no_transcript(self, data_dir):
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": "f0000folder1"})
+        assert nmcore.session_folder(self.KEY, {})["folder_id"] == ""
+        assert not (data_dir / "session-folder.json").exists()
+
+    def test_a_folder_name_that_cannot_be_read_is_empty(self, data_dir):
+        assert nmcore.kirocrew_folder_name("f0000folder1") == ""
+        _folders({"not": "a list"})
+        assert nmcore.kirocrew_folder_name("f0000folder1") == ""
+        _folders([{"id": "other", "name": "X"}, "junk"])
+        assert nmcore.kirocrew_folder_name("f0000folder1") == ""
+
+    def test_folder_unknown_needs_a_folder_binding(self, data_dir):
+        assert not nmcore.folder_unknown(self.KEY)
+        self._bind_folder()
+        assert nmcore.folder_unknown(self.KEY)
+        _transcript(self.KEY, {"_type": "metadata", "folder_id": ""})
+        assert not nmcore.folder_unknown(self.KEY), "top level is a known folder"
+
+    def test_the_hook_logs_a_skipped_chat_whose_folder_is_unknown(self, data_dir):
+        self._bind_folder()
+        r = _fire({"hook_event_name": "UserPromptSubmit", "prompt": "hi",
+                   "parent_session_key": self.KEY}, data_dir)
+        assert r.returncode == 0 and r.stdout == b""
+        log = (data_dir / "nm-kirocrew.log").read_text()
+        assert f"session={self.KEY} scope=unbound reason=folder-unknown" in log
+
+    def test_the_hook_stays_silent_without_folder_bindings(self, data_dir):
+        _fire({"hook_event_name": "UserPromptSubmit", "prompt": "hi",
+               "parent_session_key": self.KEY}, data_dir)
+        log_path = data_dir / "nm-kirocrew.log"
+        assert not log_path.exists() or "folder-unknown" not in log_path.read_text()
+
+    def test_doctor_reads_a_bounded_number_of_transcripts(self, data_dir, monkeypatch):
+        """doctor() runs on a UI poll: at most _FOLDER_CHECK_MAX_READS
+        transcripts are read, and the row says how many were checked."""
+        self._bind_folder()
+        monkeypatch.setattr(nmcore, "_FOLDER_CHECK_MAX_READS", 3)
+        cfg_dir = nmcore.kirocrew_config_dir()
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        keys = [f"dashboard:chat-1-{i}" for i in range(10)]
+        (cfg_dir / "session_map.json").write_text(json.dumps({k: {"sid": k} for k in keys}))
+        reads = []
+        real = nmcore.transcript_folder
+        monkeypatch.setattr(nmcore, "transcript_folder", lambda k: reads.append(k) or real(k))
+        row = nmcore._folder_resolution_check(nmcore.load_bindings())
+        assert len(reads) == 3
+        assert row["ok"] is True
+        assert row["detail"].startswith("3 of 10 live chats have an unknown folder")
+        assert "checked 3 of 10 chats the dashboard never saw" in row["detail"]
+
+    def test_doctor_counts_live_chats_with_an_unknown_folder(self, data_dir):
+        self._bind_folder()
+        cfg_dir = nmcore.kirocrew_config_dir()
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "session_map.json").write_text(json.dumps({
+            self.KEY: {"sid": "x"},
+            "dashboard:chat-1-1": {"sid": "y"},
+            "slack:123": {"sid": "z"},
+        }))
+        _transcript("dashboard:chat-1-1", {"_type": "metadata", "folder_id": ""})
+        row = nmcore._folder_resolution_check(nmcore.load_bindings())
+        assert row["ok"] is True
+        assert row["detail"].startswith("1 of 2 live chats have an unknown folder")
+        assert self.KEY in row["detail"]
