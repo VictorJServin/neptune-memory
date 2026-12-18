@@ -159,9 +159,9 @@ def test_resource_create_with_content_body_is_allowed_in_write_profile_only():
 def test_write_profile_still_excludes_dispatch_exec_and_admin_tools():
     never = {"Submit", "Claim", "ProcedureRun", "TaskAwait", "GraphQuery", "ConsultExpert", "MCACritique",
              "AgentDefine", "AgentGet", "ConstraintAdd", "ConstraintUpdate", "ProcedureCreate",
-             "ProcedureUpdate", "CreateEntity", "RoomPost", "ScopeCreate", "ActorCreate", "SteeringRuleCreate"}
+             "ProcedureUpdate", "CreateEntity", "RoomPost", "ActorCreate", "SteeringRuleCreate"}
     assert not (never & guard.PROFILES["write"])
-    assert guard.PROFILES["read"] < guard.PROFILES["write"] and len(guard.PROFILES["write"]) == 24
+    assert guard.PROFILES["read"] < guard.PROFILES["write"] and len(guard.PROFILES["write"]) == 25
 
 
 def test_real_server_prunes_to_each_profile():

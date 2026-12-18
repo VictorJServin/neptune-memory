@@ -24,13 +24,14 @@ READ_ONLY_TOOLS = frozenset({
 # Added by the "write" profile. Muse acts through these as muse-mac-studio.
 # Still excluded: Submit, Claim, ProcedureRun, TaskAwait (start workers on the Mac),
 # GraphQuery, ConsultExpert, MCACritique, AgentDefine, ConstraintAdd/Update,
-# ProcedureCreate/Update, Scope*/Actor* edits, CreateEntity, RoomPost, SteeringRule*.
+# ProcedureCreate/Update, ScopeAdd*/Remove* and Actor* edits, CreateEntity, RoomPost, SteeringRule*.
 WRITE_TOOLS = frozenset({
     "AgentAssume", "AgentRelease", "SetModel",
     "EpisodeCreate", "TaskCreate", "TaskUpdate", "TaskCancel",
     "ResourceCreate", "ResourceUpdate",
     "IBISCreateIssue", "IBISAddPosition", "IBISAddArgument", "IBISAddEvidence",
     "DecisionRecord",
+    "ScopeCreate",
 })
 
 PROFILES = {"read": READ_ONLY_TOOLS, "write": READ_ONLY_TOOLS | WRITE_TOOLS}
