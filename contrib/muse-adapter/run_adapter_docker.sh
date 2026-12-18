@@ -1,6 +1,8 @@
 #!/bin/bash
 # Run the read-only Muse adapter in the harnesses' Docker image.
 # Publishes on the host's 127.0.0.1 only. Never prints the token.
+# Image: NEPTUNE_MEMORY_IMAGE, else deployment.json. The write profile needs the identity tools
+# (AgentAssume etc.), so use the same image as the harnesses (neptune-memory-codex:agent-definitions-dev).
 # Usage: run_adapter_docker.sh [port] [public-host] [read|write]   (defaults: 8766, none, read)
 set -euo pipefail
 PORT="${1:-8766}"; PUBLIC_HOST="${2:-}"; PROFILE="${3:-read}"
@@ -29,4 +31,4 @@ exec docker run --rm -i --init --name neptune-memory-muse-adapter \
   -e "NEPTUNE_MEMORY_MUSE_PROFILE=${PROFILE}" -e NEPTUNE_MEMORY_BIND=0.0.0.0 -e "NEPTUNE_MEMORY_HTTP_PORT=${PORT}" \
   -e "NEPTUNE_MEMORY_PUBLIC_HOST=${PUBLIC_HOST}" \
   -e NEPTUNE_MEMORY_MUSE_TOKEN \
-  --entrypoint python "$(j image)" /muse/mcp_server_http.py
+  --entrypoint python "${NEPTUNE_MEMORY_IMAGE:-$(j image)}" /muse/mcp_server_http.py
