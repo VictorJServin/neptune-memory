@@ -94,7 +94,30 @@ class ReadOnlyGuard:
             except StopIteration:
                 return await receive()
 
-        await self.app(scope, replay_receive, send)
+        # Audit line per allowed tool call: name and HTTP status only, never
+        # the arguments or the token. Lets the owner match a ledger to the log.
+        names = self._tool_names(body)
+        if names:
+            log.info("CALL %s", ",".join(names))
+
+        async def audit_send(message):
+            if names and message["type"] == "http.response.start":
+                log.info("DONE %s http=%s", ",".join(names), message["status"])
+            await send(message)
+
+        await self.app(scope, replay_receive, audit_send)
+
+    @staticmethod
+    def _tool_names(body: bytes):
+        try:
+            payload = json.loads(body)
+        except (ValueError, UnicodeDecodeError):
+            return []
+        out = []
+        for entry in (payload if isinstance(payload, list) else [payload]):
+            if isinstance(entry, dict) and entry.get("method") == "tools/call":
+                out.append(str((entry.get("params") or {}).get("name")))
+        return out
 
     def _check(self, body: bytes):
         try:

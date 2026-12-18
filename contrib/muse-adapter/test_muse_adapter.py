@@ -104,6 +104,22 @@ def test_bad_json_is_400_and_oversize_is_413():
     assert bad.status_code == 400 and big.status_code == 413
 
 
+def test_allowed_calls_are_logged_by_name_and_status_without_arguments(caplog):
+    import logging
+    caplog.set_level(logging.INFO, logger="neptune-memory-muse")
+
+    async def sc(c):
+        r = await c.post("/mcp", headers=hdr(), json=INIT)
+        h = hdr(extra={"mcp-session-id": r.headers["mcp-session-id"], "mcp-protocol-version": "2025-03-26"})
+        await c.post("/mcp", headers=h, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        return await c.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                            "params": {"name": "stub_ping", "arguments": {"note": "SECRET-ARG-VALUE"}}})
+    run_stub(sc)
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "CALL stub_ping" in text and "DONE stub_ping http=200" in text
+    assert "SECRET-ARG-VALUE" not in text and TOKEN not in text
+
+
 def test_guard_refuses_empty_token():
     with pytest.raises(ValueError):
         guard.ReadOnlyGuard(object(), "")
