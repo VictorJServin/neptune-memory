@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from guard import READ_ONLY_TOOLS, ReadOnlyGuard, transport_security  # noqa: E402
+from guard import PROFILES, READ_ONLY_TOOLS, ReadOnlyGuard, transport_security  # noqa: E402
 
 
 # 127.0.0.1 by default. Inside Docker the launcher sets 0.0.0.0 and publishes the port
@@ -34,12 +34,13 @@ def prune_to_allowlist(mcp, allowed=READ_ONLY_TOOLS):
     return sorted(registry)
 
 
-def build_app(mcp, token, public_hosts=(), port=8765):
-    tools = prune_to_allowlist(mcp)
+def build_app(mcp, token, public_hosts=(), port=8765, profile="read"):
+    allowed = PROFILES[profile]
+    tools = prune_to_allowlist(mcp, allowed)
     mcp.settings.host, mcp.settings.port = BIND, port
     # Set before streamable_http_app(): the session manager reads it once, lazily.
     mcp.settings.transport_security = transport_security(public_hosts)
-    return ReadOnlyGuard(mcp.streamable_http_app(), token), tools
+    return ReadOnlyGuard(mcp.streamable_http_app(), token, allowed), tools
 
 
 def main():
@@ -71,8 +72,12 @@ def main():
     except RuntimeError as e:
         print(str(e), file=sys.stderr)
         return 1
-    app, tools = build_app(mcp, token, hosts, port)
-    logging.getLogger("neptune-memory-muse").info("serving read-only tools: %s", ", ".join(tools))
+    profile = os.environ.get("NEPTUNE_MEMORY_MUSE_PROFILE", "read")
+    if profile not in PROFILES:
+        print(f"unknown NEPTUNE_MEMORY_MUSE_PROFILE {profile!r}", file=sys.stderr)
+        return 1
+    app, tools = build_app(mcp, token, hosts, port, profile)
+    logging.getLogger("neptune-memory-muse").info("profile=%s serving %d tools: %s", profile, len(tools), ", ".join(tools))
     import uvicorn
     uvicorn.run(app, host=BIND, port=port)
     return 0

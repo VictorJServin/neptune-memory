@@ -21,6 +21,30 @@ READ_ONLY_TOOLS = frozenset({
 })
 
 
+# Added by the "write" profile. Muse acts through these as muse-mac-studio.
+# Still excluded: Submit, Claim, ProcedureRun, TaskAwait (start workers on the Mac),
+# GraphQuery, ConsultExpert, MCACritique, AgentDefine, ConstraintAdd/Update,
+# ProcedureCreate/Update, Scope*/Actor* edits, CreateEntity, RoomPost, SteeringRule*.
+WRITE_TOOLS = frozenset({
+    "AgentAssume", "AgentRelease", "SetModel",
+    "EpisodeCreate", "TaskCreate", "TaskUpdate", "TaskCancel",
+    "ResourceCreate", "ResourceUpdate",
+    "IBISCreateIssue", "IBISAddPosition", "IBISAddArgument", "IBISAddEvidence",
+    "DecisionRecord",
+})
+
+PROFILES = {"read": READ_ONLY_TOOLS, "write": READ_ONLY_TOOLS | WRITE_TOOLS}
+
+# Arguments that make the server read a local file, an s3 object or a URL on the
+# caller's behalf. ResourceCreate(source="file:///run/aws/credentials",
+# copy_to_s3=True) would copy the container's AWS keys into S3, readable back via
+# ResourceGet. Only content_body is allowed.
+BLOCKED_ARGS = {
+    "ResourceCreate": frozenset({"source", "uri", "copy_to_s3"}),
+    "ResourceUpdate": frozenset({"source", "uri", "copy_to_s3"}),
+}
+
+
 def transport_security(public_hosts):
     """DNS-rebinding policy that also accepts the tunnel's hostname(s).
 
@@ -43,12 +67,13 @@ def transport_security(public_hosts):
 class ReadOnlyGuard:
     """Bearer token (constant-time) plus a tools/call allowlist, as ASGI middleware."""
 
-    def __init__(self, app, token: str, allowed_tools=READ_ONLY_TOOLS):
+    def __init__(self, app, token: str, allowed_tools=READ_ONLY_TOOLS, blocked_args=BLOCKED_ARGS):
         if not token:
             raise ValueError("bearer token is required; refusing to start open")
         self.app = app
         self._token = token.encode()
         self.allowed_tools = frozenset(allowed_tools)
+        self.blocked_args = blocked_args
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -131,6 +156,10 @@ class ReadOnlyGuard:
                 name = (entry.get("params") or {}).get("name")
                 if name not in self.allowed_tools:
                     return 403, entry.get("id"), f"tool not allowed: {name!r}"
+                args = (entry.get("params") or {}).get("arguments") or {}
+                for key in self.blocked_args.get(name, ()):
+                    if isinstance(args, dict) and args.get(key) not in (None, "", False):
+                        return 403, entry.get("id"), f"argument not allowed: {name}.{key}"
         return None
 
     @staticmethod

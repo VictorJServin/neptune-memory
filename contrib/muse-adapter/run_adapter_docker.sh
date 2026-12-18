@@ -1,9 +1,9 @@
 #!/bin/bash
 # Run the read-only Muse adapter in the harnesses' Docker image.
 # Publishes on the host's 127.0.0.1 only. Never prints the token.
-# Usage: run_adapter_docker.sh [port] [public-host]     (defaults: 8766, none)
+# Usage: run_adapter_docker.sh [port] [public-host] [read|write]   (defaults: 8766, none, read)
 set -euo pipefail
-PORT="${1:-8766}"; PUBLIC_HOST="${2:-}"
+PORT="${1:-8766}"; PUBLIC_HOST="${2:-}"; PROFILE="${3:-read}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEP="$HOME/neptune-memory-local/codex-local/deployment.json"
 TOKEN_FILE="$HOME/.neptune-memory/muse-adapter-token"
@@ -26,7 +26,7 @@ exec docker run --rm -i --init --name neptune-memory-muse-adapter \
   -e NEPTUNE_MEMORY_SURFACE_ID=muse-http-adapter -e NEPTUNE_MEMORY_SUMMARY_MODEL=off \
   -e NEPTUNE_MEMORY_EMBEDDING_CONFIG=/run/neptune/embedding-config.json \
   -e NEPTUNE_MEMORY_OLLAMA_URL=http://host.docker.internal:11435 \
-  -e NEPTUNE_MEMORY_BIND=0.0.0.0 -e "NEPTUNE_MEMORY_HTTP_PORT=${PORT}" \
+  -e "NEPTUNE_MEMORY_MUSE_PROFILE=${PROFILE}" -e NEPTUNE_MEMORY_BIND=0.0.0.0 -e "NEPTUNE_MEMORY_HTTP_PORT=${PORT}" \
   -e "NEPTUNE_MEMORY_PUBLIC_HOST=${PUBLIC_HOST}" \
   -e NEPTUNE_MEMORY_MUSE_TOKEN \
   --entrypoint python "$(j image)" /muse/mcp_server_http.py

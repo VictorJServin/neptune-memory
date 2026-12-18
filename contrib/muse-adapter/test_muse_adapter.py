@@ -120,6 +120,63 @@ def test_allowed_calls_are_logged_by_name_and_status_without_arguments(caplog):
     assert "SECRET-ARG-VALUE" not in text and TOKEN not in text
 
 
+class _OK:
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+
+def _call_through_guard(name, args, profile="write"):
+    async def go():
+        g = guard.ReadOnlyGuard(_OK(), TOKEN, guard.PROFILES[profile])
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=g), base_url="http://x") as c:
+            return await c.post("/mcp", headers=hdr(host="x"), json={
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": name, "arguments": args}})
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("tool", ["ResourceCreate", "ResourceUpdate"])
+@pytest.mark.parametrize("args", [
+    {"title": "t", "source": "file:///run/aws/credentials", "copy_to_s3": True},
+    {"title": "t", "source": "s3://other-bucket/key"},
+    {"title": "t", "uri": "https://example.com/x"},
+    {"title": "t", "copy_to_s3": True}])
+def test_resource_writes_cannot_make_the_server_read_files_or_fetch_urls(tool, args):
+    r = _call_through_guard(tool, args)
+    assert r.status_code == 403 and "argument not allowed" in r.text
+
+
+def test_resource_create_with_content_body_is_allowed_in_write_profile_only():
+    ok = _call_through_guard("ResourceCreate", {"title": "note", "content_body": "hello"})
+    assert ok.status_code == 200
+    ro = _call_through_guard("ResourceCreate", {"title": "note", "content_body": "hello"}, profile="read")
+    assert ro.status_code == 403 and "tool not allowed" in ro.text
+
+
+def test_write_profile_still_excludes_dispatch_exec_and_admin_tools():
+    never = {"Submit", "Claim", "ProcedureRun", "TaskAwait", "GraphQuery", "ConsultExpert", "MCACritique",
+             "AgentDefine", "AgentGet", "ConstraintAdd", "ConstraintUpdate", "ProcedureCreate",
+             "ProcedureUpdate", "CreateEntity", "RoomPost", "ScopeCreate", "ActorCreate", "SteeringRuleCreate"}
+    assert not (never & guard.PROFILES["write"])
+    assert guard.PROFILES["read"] < guard.PROFILES["write"] and len(guard.PROFILES["write"]) == 24
+
+
+def test_real_server_prunes_to_each_profile():
+    """One test, ordered: pruning mutates the shared registry, so go wide first."""
+    os.environ.update(NEPTUNE_GRAPH_ID="local", NEPTUNE_MEMORY_HOME=os.path.join(HERE, ".test-home"),
+                      AWS_DEFAULT_REGION="us-east-1")
+    import mcp_server_http as adapter
+    from neptune_memory.server import mcp
+    assert len(mcp._tool_manager._tools) > 50
+    assert adapter.prune_to_allowlist(mcp, guard.PROFILES["write"]) == sorted(guard.PROFILES["write"])
+    assert adapter.prune_to_allowlist(mcp, guard.PROFILES["read"]) == sorted(guard.READ_ONLY_TOOLS)
+    with pytest.raises(RuntimeError):  # a missing allowlisted tool aborts instead of passing
+        adapter.prune_to_allowlist(mcp, allowed=guard.READ_ONLY_TOOLS | {"NoSuchTool"})
+
+
 def test_guard_refuses_empty_token():
     with pytest.raises(ValueError):
         guard.ReadOnlyGuard(object(), "")
@@ -130,19 +187,6 @@ def test_allowlist_has_no_write_or_dispatch_or_identity_tools():
                  "ProcedureRun", "ConsultExpert", "MCACritique", "CreateEntity", "RoomPost"}
     assert not (forbidden & guard.READ_ONLY_TOOLS)
     assert len(guard.READ_ONLY_TOOLS) == 10
-
-
-def test_real_server_prunes_to_exactly_the_allowlist():
-    os.environ.update(NEPTUNE_GRAPH_ID="local",
-                      NEPTUNE_MEMORY_HOME=os.path.join(HERE, ".test-home"),
-                      AWS_DEFAULT_REGION="us-east-1")
-    import mcp_server_http as adapter
-    from neptune_memory.server import mcp
-    assert len(mcp._tool_manager._tools) > 50
-    assert adapter.prune_to_allowlist(mcp) == sorted(guard.READ_ONLY_TOOLS)
-    # a missing allowlisted tool must abort, not pass
-    with pytest.raises(RuntimeError):
-        adapter.prune_to_allowlist(mcp, allowed=guard.READ_ONLY_TOOLS | {"NoSuchTool"})
 
 
 if __name__ == "__main__":
