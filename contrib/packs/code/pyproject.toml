@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neptune-memory-pack-code"
+version = "0.1.0"
+description = "NeptuneMemory development pack: links from memory records to source code, kept current by hashes"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["graphifyy>=0.9.132"]
+
+[project.entry-points."neptune_memory.packs"]
+code = "neptune_memory_pack_code:CodePack"
+
+[project.scripts]
+nm-code = "neptune_memory_pack_code.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["neptune_memory_pack_code", "neptune_memory_pack_code.*"]
+
+[tool.setuptools.package-data]
+neptune_memory_pack_code = ["*.ttl", "*.md"]

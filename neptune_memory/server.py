@@ -11505,3 +11505,26 @@ def TaskCancel(task_id: str, cascade: bool = False,
     if left_running:
         reply["left_running"] = left_running
     return _jsonld(reply, echo=echo)
+
+
+# ── Packs (optional, off by default) ────────────────────────────────────────
+def _startup_packs():
+    """Load the packs named in NEPTUNE_MEMORY_PACKS and add their tools.
+
+    With the variable unset nothing is scanned or changed. A pack that cannot
+    be loaded or that clashes with the core raises packs.PackError (a
+    RuntimeError), which bin/mcp-server prints before it exits 1.
+    """
+    from neptune_memory import packs
+    enabled = packs.load()
+    if not enabled:
+        return {"packs": [], "tools": [], "instructions": ""}
+
+    def register(fn):
+        mcp.tool()(_telemetry(_audited(_handle_graph_errors(fn))))
+
+    result = packs.apply(enabled, register_tool=register,
+                         tool_names={t.name for t in mcp._tool_manager.list_tools()})
+    if result["instructions"]:
+        mcp._mcp_server.instructions = (mcp._mcp_server.instructions or "") + "\n\n" + result["instructions"]
+    return result

@@ -17,12 +17,13 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if not (os.path.basename(_ROOT) == "_files"
         and os.path.isfile(os.path.join(os.path.dirname(_ROOT), "__init__.py"))):
     sys.path.insert(0, _ROOT)
-from neptune_memory.server import mcp, _startup_credential_check, _startup_session_check
+from neptune_memory.server import mcp, _startup_credential_check, _startup_session_check, _startup_packs
 
 if __name__ == "__main__":
     try:
         _startup_credential_check()
         _startup_session_check()
+        _startup_packs()
     except RuntimeError as e:
         print(str(e), file=sys.stderr)
         sys.exit(1)
