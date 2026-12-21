@@ -74,7 +74,9 @@ def exclude_output(repo):
 def build_index(repo, key, update=True):
     exclude_output(repo)
     if update:
-        p = subprocess.run(["graphify", "update", "."], cwd=repo, capture_output=True, text=True)
+        # graphify is installed beside this interpreter; a hook's PATH may not include it.
+        env = dict(os.environ, PATH=os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", ""))
+        p = subprocess.run(["graphify", "update", "."], cwd=repo, capture_output=True, text=True, env=env)
         if p.returncode != 0:
             raise SystemExit(f"graphify update failed: {(p.stderr or p.stdout)[-400:]}")
     previous = ix.load(repo)
