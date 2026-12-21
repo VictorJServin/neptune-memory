@@ -55,7 +55,24 @@ def parse_swhid(value):
                 commit=q.get("anchor", "").rsplit(":", 1)[-1])
 
 
+def exclude_output(repo):
+    """Keep graphify-out/ out of `git status` without touching tracked files (.git/info/exclude is local)."""
+    path = _git(repo, "rev-parse", "--git-path", "info/exclude")
+    if not path:
+        return
+    path = path if os.path.isabs(path) else os.path.join(repo, path)
+    try:
+        old = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+        if ix.OUT_DIR + "/" not in old.split("\n"):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(("" if old.endswith("\n") or not old else "\n") + ix.OUT_DIR + "/\n")
+    except OSError:
+        pass
+
+
 def build_index(repo, key, update=True):
+    exclude_output(repo)
     if update:
         p = subprocess.run(["graphify", "update", "."], cwd=repo, capture_output=True, text=True)
         if p.returncode != 0:
@@ -189,10 +206,16 @@ def read_anchors(path):
     return data["anchors"] if isinstance(data, dict) else data
 
 
+def _self():
+    """This command by absolute path, so a hook works where PATH is short (GUI git clients)."""
+    me = os.path.abspath(sys.argv[0])
+    return shlex.quote(me) if os.path.basename(me) == "nm-code" and os.access(me, os.X_OK) else "nm-code"
+
+
 def hook_text(key, branch, call):
     return (f"{MARK}\n"
             f"if [ \"$(git rev-parse --abbrev-ref HEAD)\" = {shlex.quote(branch)} ]; then\n"
-            f"  (nm-code sync \"$(git rev-parse --show-toplevel)\" --key {shlex.quote(key)} --call {shlex.quote(call)} "
+            f"  ({_self()} sync \"$(git rev-parse --show-toplevel)\" --key {shlex.quote(key)} --call {shlex.quote(call)} "
             f">/dev/null 2>&1 &)\nfi\n{MARK} end\n")
 
 

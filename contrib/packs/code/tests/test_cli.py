@@ -81,6 +81,8 @@ def test_link_then_follow_the_code_through_edits(api, repo, capsys):
     tool(api, "CodeLink", record="CN-1", relation="mentions", **run("anchor", str(repo), "week", capsys=capsys))
 
     assert refresh(api, repo, capsys)["updates"] == []                       # nothing changed
+    status = subprocess.run(["git", "-C", str(repo), "status", "--short"], capture_output=True, text=True).stdout
+    assert status == "", status                                              # the index stays out of git status
 
     write(repo, "app/fmt.py", '"""Formatting."""\n\n\n' + FMT)                  # same code, other lines
     out = refresh(api, repo, capsys)
