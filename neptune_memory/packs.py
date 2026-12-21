@@ -306,4 +306,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Run the importable module, not this __main__ copy: packs subclass neptune_memory.packs.Pack.
+    from neptune_memory.packs import main as _main
+    raise SystemExit(_main())

@@ -158,3 +158,22 @@ def test_server_start_without_packs_changes_nothing(monkeypatch):
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     assert server._startup_packs()["packs"] == []
     assert names == {t.name for t in server.mcp._tool_manager.list_tools()}
+
+
+def test_report_command_runs_as_a_module(tmp_path):
+    """python -m neptune_memory.packs must use the importable module, or every pack fails the subclass check."""
+    import json, subprocess, sys
+    (tmp_path / "cc_pack.py").write_text(
+        "from neptune_memory import packs\n"
+        "class P(packs.Pack):\n    name = 'cc'\n    summary = 'demo'\n    contract_version = 1\n", encoding="utf-8")
+    dist = tmp_path / "cc_pack-1.0.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text("Name: cc-pack\nVersion: 1.0\n", encoding="utf-8")
+    (dist / "entry_points.txt").write_text("[neptune_memory.packs]\ncc = cc_pack:P\n", encoding="utf-8")
+    import os
+    env = dict(os.environ, NEPTUNE_MEMORY_PACKS="cc",
+               PYTHONPATH=os.pathsep.join([str(tmp_path), os.path.dirname(os.path.dirname(packs.__file__))]))
+    p = subprocess.run([sys.executable, "-m", "neptune_memory.packs"], capture_output=True, text=True, env=env)
+    assert p.returncode == 0, p.stderr
+    row = [r for r in json.loads(p.stdout) if r["name"] == "cc"][0]
+    assert row["installed"] and row["enabled"] and row["summary"] == "demo" and row["problems"] == []
