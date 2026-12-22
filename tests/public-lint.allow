@@ -188,3 +188,7 @@ host host.docker.internal  # Docker Desktop's documented host alias, not a priva
 host docs.ollama.com  # public API documentation for the built-in Ollama embedding provider
 host 10.0.0.5  # RFC 1918 address in a test fixture: a literal LAN address must be refused
 value PR-deadbeef  # synthetic procedure id in test_agent_definitions_unit (a well-formed id that does not exist)
+host self.app  # Python attribute (self.app) in the Muse adapter's ASGI guard, not a host
+host app.app  # Python attribute (app.app) in the Muse adapter test, not a host
+host open-services.net  # public OSLC vocabulary namespace used by the code-link pack
+host w3id.org  # public permanent-identifier service for the security vocabulary used by the code-link pack
