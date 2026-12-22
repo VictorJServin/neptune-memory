@@ -28,6 +28,7 @@ exec docker run --rm -i --init --name neptune-memory-muse-adapter \
   -e NEPTUNE_MEMORY_SURFACE_ID=muse-http-adapter -e NEPTUNE_MEMORY_SUMMARY_MODEL=off \
   -e NEPTUNE_MEMORY_EMBEDDING_CONFIG=/run/neptune/embedding-config.json \
   -e NEPTUNE_MEMORY_OLLAMA_URL=http://host.docker.internal:11435 \
+  -e NEPTUNE_MEMORY_OLLAMA_ALLOW_DOCKER_HOST=1 \
   -e "NEPTUNE_MEMORY_MUSE_PROFILE=${PROFILE}" -e NEPTUNE_MEMORY_BIND=0.0.0.0 -e "NEPTUNE_MEMORY_HTTP_PORT=${PORT}" \
   -e "NEPTUNE_MEMORY_PUBLIC_HOST=${PUBLIC_HOST}" \
   -e NEPTUNE_MEMORY_MUSE_TOKEN \
