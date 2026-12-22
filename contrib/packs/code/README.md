@@ -51,3 +51,11 @@ A changed link keeps the digest it was made with until someone accepts the new c
 The tools are tested against a stand-in graph and the server's own document validator, not yet against a
 live Neptune Analytics graph. Links are whatever people and agents created: they are not a complete list of
 the records that apply to a piece of code.
+
+## Third-party software
+
+`nm-code` runs Graphify (the `graphifyy` package on PyPI, Apache-2.0, https://github.com/Graphify-Labs/graphify)
+as a separate program to build the code graph. Graphify is installed as a dependency; none of its code is
+copied into this pack or into the server image. "Graphify" is a mark of Graphify Labs. This pack is not
+affiliated with or endorsed by Graphify Labs.
+
