@@ -1,0 +1,58 @@
+# Shapes of the code-link pack: what a valid codebase and a valid code anchor look like.
+# Any tool can produce links that fit these shapes; the pack's own indexer is one such tool.
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix memory: <http://aws.amazon.com/neptune/memory/vocab#> .
+@prefix shapes: <http://aws.amazon.com/neptune/memory/vocab/code-links/shapes#> .
+@prefix oa: <http://www.w3.org/ns/oa#> .
+@prefix schema: <https://schema.org/> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix oslc_rm: <http://open-services.net/ns/rm#> .
+@prefix sec: <https://w3id.org/security#> .
+
+shapes:Codebase a sh:NodeShape ;
+    sh:targetSubjectsOf memory:branch ;
+    sh:class schema:SoftwareSourceCode ;
+    sh:property [ sh:path schema:name ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" ;
+        sh:message "A codebase has one short name." ] ;
+    sh:property [ sh:path schema:codeRepository ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^(https?|ssh|git|file)://\\S{1,400}$|^git@\\S{1,400}$" ;
+        sh:message "A codebase has one repository address." ] ;
+    sh:property [ sh:path memory:branch ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^[A-Za-z0-9._/-]{1,120}$" ;
+        sh:message "A codebase has one tracked branch." ] ;
+    sh:property [ sh:path dcterms:isPartOf ; sh:minCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A codebase belongs to a scope." ] .
+
+shapes:Anchor a sh:NodeShape ;
+    sh:targetSubjectsOf memory:symbol ;
+    sh:class oa:SpecificResource ;
+    # Closed: an anchor carries a pointer, digests and a state. There is no place for code.
+    sh:closed true ;
+    sh:ignoredProperties ( rdf:type dcterms:isPartOf ) ;
+    sh:property [ sh:path oa:hasSource ; sh:minCount 1 ; sh:maxCount 1 ; sh:class schema:SoftwareSourceCode ;
+        sh:message "An anchor points into one codebase." ] ;
+    sh:property [ sh:path dcterms:identifier ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^swh:1:cnt:[0-9a-f]{40}(;[a-z]+=[^;]+)*$" ;
+        sh:message "An anchor is identified by a SWHID of the file, with its qualifiers." ] ;
+    sh:property [ sh:path memory:symbol ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^\\S{1,300}$" ;
+        sh:message "An anchor names one code element." ] ;
+    sh:property [ sh:path sec:digestMultibase ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^u[A-Za-z0-9_-]{20,120}$" ;
+        sh:message "An anchor has one multibase digest of the code." ] ;
+    sh:property [ sh:path memory:shapeDigest ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^u[A-Za-z0-9_-]{20,120}$" ;
+        sh:message "An anchor has one multibase digest of the code with its name masked." ] ;
+    sh:property [ sh:path memory:anchorState ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( memory:anchorUnchanged memory:anchorLineMoved memory:anchorMoved
+                memory:anchorChanged memory:anchorGone memory:anchorPending ) ;
+        sh:message "An anchor is in exactly one state of memory:AnchorState." ] ;
+    sh:property [ sh:path oa:sourceDate ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ;
+        sh:message "An anchor records when it was last checked." ] ;
+    sh:property [
+        sh:path [ sh:alternativePath ( [ sh:inversePath oslc_rm:constrains ] [ sh:inversePath oslc_rm:implementedBy ]
+                                       [ sh:inversePath oslc_rm:validatedBy ] [ sh:inversePath schema:mentions ] ) ] ;
+        sh:minCount 1 ;
+        sh:message "An anchor is linked from at least one record, by constrains, implementedBy, validatedBy or mentions." ] .

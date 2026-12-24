@@ -1,0 +1,53 @@
+# Vocabulary of the code-link pack: what a link from a memory record to source code is.
+# Standard terms are reused as they are and are not redefined here; code-links.shacl.ttl
+# says how they are combined. Only the terms below are local, because no standard has them.
+@prefix memory: <http://aws.amazon.com/neptune/memory/vocab#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix oa: <http://www.w3.org/ns/oa#> .
+@prefix schema: <https://schema.org/> .
+
+<http://aws.amazon.com/neptune/memory/vocab/code-links> a owl:Ontology ;
+    dcterms:title "NeptuneMemory code links"@en ;
+    dcterms:description "Links from memory records to source code. The graph holds a pointer and digests, never code. Reuses W3C Web Annotation (oa:), schema.org, Dublin Core terms, W3C Data Integrity (sec:) and OASIS OSLC Requirements Management (oslc_rm:)."@en ;
+    owl:versionInfo "0.1.0" .
+
+# ---- local properties
+
+memory:symbol a owl:DatatypeProperty ; rdfs:isDefinedBy <http://aws.amazon.com/neptune/memory/vocab/code-links> ;
+    rdfs:label "symbol"@en ; rdfs:domain oa:SpecificResource ; rdfs:range xsd:string ;
+    rdfs:comment "Identifier of the code element in the codebase's code graph. Opaque: whichever tool indexes the code chooses it."@en .
+
+memory:shapeDigest a owl:DatatypeProperty ; rdfs:isDefinedBy <http://aws.amazon.com/neptune/memory/vocab/code-links> ;
+    rdfs:label "shape digest"@en ; rdfs:domain oa:SpecificResource ; rdfs:range xsd:string ;
+    rdfs:comment "Multibase digest of the code with its declared name masked, so a rename is followed."@en .
+
+memory:branch a owl:DatatypeProperty ; rdfs:isDefinedBy <http://aws.amazon.com/neptune/memory/vocab/code-links> ;
+    rdfs:label "tracked branch"@en ; rdfs:domain schema:SoftwareSourceCode ; rdfs:range xsd:string ;
+    rdfs:comment "The branch links are checked against."@en .
+
+memory:anchorState a owl:ObjectProperty ; rdfs:isDefinedBy <http://aws.amazon.com/neptune/memory/vocab/code-links> ;
+    rdfs:label "anchor state"@en ; rdfs:domain oa:SpecificResource ; rdfs:range skos:Concept ;
+    rdfs:comment "How the code compares with the code that was linked. A member of memory:AnchorState."@en .
+
+# ---- states
+
+memory:AnchorState a skos:ConceptScheme ;
+    skos:prefLabel "State of a code anchor"@en ;
+    skos:definition "How the code an oa:SpecificResource points at compares with the code it was linked to."@en .
+
+memory:anchorUnchanged a skos:Concept ; skos:inScheme memory:AnchorState ; skos:prefLabel "unchanged"@en ;
+    skos:definition "Same code at the same place."@en .
+memory:anchorLineMoved a skos:Concept ; skos:inScheme memory:AnchorState ; skos:prefLabel "line moved"@en ;
+    skos:definition "Same code under the same name, at other lines."@en .
+memory:anchorMoved a skos:Concept ; skos:inScheme memory:AnchorState ; skos:prefLabel "moved"@en ;
+    skos:definition "Same code under another name or in another file; the anchor followed it."@en .
+memory:anchorChanged a skos:Concept ; skos:inScheme memory:AnchorState ; skos:prefLabel "changed"@en ;
+    skos:definition "The code differs from what was linked. Stays until someone reviews the link."@en .
+memory:anchorGone a skos:Concept ; skos:inScheme memory:AnchorState ; skos:prefLabel "gone"@en ;
+    skos:definition "The code is no longer found."@en .
+memory:anchorPending a skos:Concept ; skos:inScheme memory:AnchorState ; skos:prefLabel "pending"@en ;
+    skos:definition "Linked on a branch that is not tracked; confirmed when the code reaches a tracked branch."@en .

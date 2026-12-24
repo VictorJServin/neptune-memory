@@ -44,7 +44,29 @@ A changed link keeps the digest it was made with until someone accepts the new c
 | Digest of the code | `sec:digestMultibase` | W3C Data Integrity |
 | Record governs / is implemented by / is verified by code | `oslc_rm:constrains`, `oslc_rm:implementedBy`, `oslc_rm:validatedBy` | OASIS OSLC RM 2.1 |
 | Record mentions code | `schema:mentions` | schema.org |
-| Local terms | `memory:symbol`, `memory:shapeDigest`, `memory:branch`, `memory:anchorState` (SKOS scheme in `anchor-state.ttl`) | no standard exists |
+| Local terms | `memory:symbol`, `memory:shapeDigest`, `memory:branch`, `memory:anchorState` (defined in `code-links.ttl`) | no standard exists |
+
+## Vocabulary and shapes
+
+What a link is does not live in the Python code. Two files in the package define it:
+
+- `neptune_memory_pack_code/code-links.ttl`: the vocabulary. It defines the four local terms and the six
+  anchor states. Every other term is a standard one, used as published.
+- `neptune_memory_pack_code/code-links.shacl.ttl`: the shapes of a valid codebase and a valid anchor (which
+  properties, how many, which patterns). The anchor shape is closed, so an anchor has no place for code.
+
+The Python code is the adapter: it reads the code-graph tool's output and computes the identifiers and
+digests. Another tool can produce links too, as long as they fit the shapes; nothing in the vocabulary or
+the shapes names the tool. The tests keep the two sides equal: the constants in `vocab.py` and the patterns
+the server tools enforce are compared with these files, and what the tools store is validated against the shapes.
+
+To check data against the shapes yourself:
+
+    pip install './contrib/packs/code[validate]'
+    pyshacl -s neptune_memory_pack_code/code-links.shacl.ttl <your-data.ttl>
+
+The pack has no ontology of code structure (functions, classes, calls). That stays with the code-graph tool
+where the code is, and is not copied into the memory graph.
 
 ## Limits
 

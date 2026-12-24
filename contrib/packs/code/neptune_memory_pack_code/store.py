@@ -7,6 +7,10 @@ from . import vocab as V
 _SWHID = re.compile(r"^swh:1:cnt:[0-9a-f]{40}(;[a-z]+=[^;]+)*$")
 _DIGEST = re.compile(r"^u[A-Za-z0-9_-]{20,120}$")
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_SYMBOL = re.compile(r"^\S{1,300}$")
+_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
+_REPOSITORY = re.compile(r"^(https?|ssh|git|file)://\S{1,400}$|^git@\S{1,400}$")
+# The same rules are published in code-links.shacl.ttl; tests/test_vocabulary.py keeps the two equal.
 _RELATION_OF = {iri: name for name, iri in V.RELATIONS.items()}
 
 
@@ -44,8 +48,8 @@ def make_tools(api):
             scope_id: Project scope the codebase belongs to.
             branch: The tracked branch. Links are checked against it; other branches are compared locally.
         """
-        _check(api, name=(name, _NAME), branch=(branch, re.compile(r"^[A-Za-z0-9._/-]{1,120}$")),
-               repository=(repository, re.compile(r"^(https?|ssh|git|file)://\S{1,400}$|^git@\S{1,400}$")))
+        _check(api, name=(name, _NAME), branch=(branch, _BRANCH),
+               repository=(repository, _REPOSITORY))
         rows = api.read(f"MATCH (c:`{V.CODEBASE}`) WHERE c.`{V.NAME}` = $n RETURN c.id AS id", {"n": name})
         if rows:
             return json.dumps({"id": rows[0]["id"], "name": name, "created": False})
@@ -75,7 +79,7 @@ def make_tools(api):
         if state not in ("unchanged", "pending"):
             raise api.error("A new link is unchanged or pending")
         _check(api, swhid=(swhid, _SWHID), digest=(digest, _DIGEST), shape_digest=(shape_digest, _DIGEST),
-               symbol=(symbol, re.compile(r"^\S{1,300}$")))
+               symbol=(symbol, _SYMBOL))
         cb = _codebase(codebase)
         rows = api.read(f"MATCH (a:`{V.ANCHOR}`)-[:`{V.HAS_SOURCE}`]->(c {{id: $c}}) WHERE a.`{V.SYMBOL}` = $s "
                         "RETURN a.id AS id", {"c": cb["id"], "s": symbol})
@@ -149,7 +153,7 @@ def make_tools(api):
             if not isinstance(item, dict) or not isinstance(item.get("anchor"), str):
                 raise api.error("Each update needs an anchor")
             props = {V.ANCHOR_STATE: _state(api, item.get("state")), V.SOURCE_DATE: api.now()}
-            for key, iri, pattern in (("symbol", V.SYMBOL, re.compile(r"^\S{1,300}$")), ("swhid", V.IDENTIFIER, _SWHID),
+            for key, iri, pattern in (("symbol", V.SYMBOL, _SYMBOL), ("swhid", V.IDENTIFIER, _SWHID),
                                       ("digest", V.DIGEST, _DIGEST), ("shape_digest", V.SHAPE_DIGEST, _DIGEST)):
                 if key in item:
                     _check(api, **{key: (item[key], pattern)})
