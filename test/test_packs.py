@@ -145,10 +145,14 @@ def test_server_start_registers_pack_tools(core, monkeypatch):
     try:
         out = server._startup_packs()
         assert out["tools"] == ["CallLog"]
+        import json
+        assert json.loads(server.ServerVersion())["packs"] == [
+            {"name": "callcentre", "version": None, "tools": ["CallLog"]}]
         assert "CallLog" in {t.name for t in server.mcp._tool_manager.list_tools()}
         assert server.mcp._mcp_server.instructions.endswith("Log every call.")
     finally:
         server.mcp._tool_manager._tools.pop("CallLog", None)
+        server._LOADED_PACKS.clear()
         server.mcp._mcp_server.instructions = before
 
 
@@ -157,6 +161,8 @@ def test_server_start_without_packs_changes_nothing(monkeypatch):
     monkeypatch.delenv(packs.ENABLE_ENV, raising=False)
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     assert server._startup_packs()["packs"] == []
+    import json
+    assert "packs" not in json.loads(server.ServerVersion())
     assert names == {t.name for t in server.mcp._tool_manager.list_tools()}
 
 

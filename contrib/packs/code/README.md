@@ -13,6 +13,16 @@ state. The digests are computed where the code is, by `nm-code`; the server only
     export NEPTUNE_MEMORY_PACKS=code           # in the server's environment
     python -m neptune_memory.packs             # what is installed, enabled, and any problems
 
+## Check that the pack is loaded
+
+An agent calls `ServerVersion`. When a pack is loaded the reply has a `packs`
+list, one row per pack with its name, version and tools:
+
+    "packs": [{"name": "code", "version": "0.1.0",
+               "tools": ["CodebaseRegister", "CodeLink", "CodeLinks", "CodeAnchorsUpdate"]}]
+
+A reply without `packs` means no pack is loaded.
+
 ## Use
 
     nm-code index <repo> --key <name>          # build the code graph (graphify) and the digests

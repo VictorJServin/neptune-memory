@@ -728,6 +728,8 @@ def _embed_failure_fields(e: Exception) -> dict:
     return {"warning": "embedding_failed"}
 
 _CODE_IDENTITY = None
+#: Packs loaded at start (see _startup_packs): [{"name", "version", "tools"}].
+_LOADED_PACKS: list = []
 
 
 def _code_identity() -> dict:
@@ -763,6 +765,11 @@ def ServerVersion() -> str:
     ``upstream_commit``, its vendored core (null with ``upstream_reason``
     when missing). Computed once per process, so it describes the code
     loaded at start.
+
+    ``packs`` is present only when optional packs are loaded: one
+    ``{"name", "version", "tools"}`` row per pack, where ``version`` is the
+    pack's own distribution version (null when unknown). No ``packs`` key
+    means no pack is loaded, so do not rely on pack tools.
     """
     # Prefer pyproject.toml (always current in source tree and deployed
     # copies) when it names this project; else the installed metadata.
@@ -778,8 +785,11 @@ def ServerVersion() -> str:
         sid = _si.pinned_session_id() or _si.read_session_id()
     except Exception:  # noqa: BLE001 — a version check never fails on the session read
         sid = None
-    return json.dumps({"server": "neptune-memory", "version": v,
-                       "identity": _code_identity(), "session_id": sid})
+    out = {"server": "neptune-memory", "version": v,
+           "identity": _code_identity(), "session_id": sid}
+    if _LOADED_PACKS:  # absent without packs, so the reply is unchanged for a plain server
+        out["packs"] = _LOADED_PACKS
+    return json.dumps(out)
 
 
 # ── IBIS scope placement ──
@@ -11518,7 +11528,7 @@ def _startup_packs():
     from neptune_memory import packs
     enabled = packs.load()
     if not enabled:
-        return {"packs": [], "tools": [], "instructions": ""}
+        return {"packs": [], "tools": [], "instructions": "", "loaded": []}
 
     def register(fn):
         mcp.tool()(_telemetry(_audited(_handle_graph_errors(fn))))
@@ -11527,4 +11537,5 @@ def _startup_packs():
                          tool_names={t.name for t in mcp._tool_manager.list_tools()})
     if result["instructions"]:
         mcp._mcp_server.instructions = (mcp._mcp_server.instructions or "") + "\n\n" + result["instructions"]
+    _LOADED_PACKS[:] = result["loaded"]
     return result

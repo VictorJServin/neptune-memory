@@ -171,6 +171,15 @@ def load(names: Optional[list[str]] = None) -> list[Pack]:
     return packs
 
 
+def version_of(name: str) -> Optional[str]:
+    """Version of the distribution that provides the pack, or None when unknown."""
+    try:
+        dist = getattr(installed().get(name), "dist", None)
+        return str(dist.version) if dist is not None else None
+    except Exception:  # noqa: BLE001 - a version is information, never a reason to fail
+        return None
+
+
 def _check_type_set(where: str, value: Any) -> Any:
     if value is None:
         return None
@@ -244,18 +253,21 @@ def apply(packs: list[Pack], *, register_tool: Callable[[Callable], None], tool_
 
     register_tool: called once per pack tool (the server wraps and registers it).
     tool_names: names of the tools that exist already.
-    Returns ``{"packs": [...], "tools": [...], "instructions": str}``.
+    Returns ``{"packs": [...], "tools": [...], "instructions": str, "loaded": [...]}``;
+    ``loaded`` has one ``{"name", "version", "tools"}`` row per pack.
     Everything is checked first; nothing is changed if any pack is refused.
     """
     if not packs:
-        return {"packs": [], "tools": [], "instructions": ""}
+        return {"packs": [], "tools": [], "instructions": "", "loaded": []}
     from neptune_memory import graph
     import neptune_memory.ia_schema as schema
     plan = vocabulary_plan(packs, graph._JSONLD_CONTEXT, schema.EDGE_SCHEMA, graph._LOCAL_PREFIX_MAP)
     api = api or PackAPI()
     functions = []
+    by_pack: dict = {}
     seen = set(tool_names)
     for pack in packs:
+        by_pack[pack.name] = []
         for fn in pack.tools(api):
             name = getattr(fn, "__name__", "")
             if not callable(fn) or not re.fullmatch(r"[A-Z][A-Za-z0-9]{2,48}", name):
@@ -266,6 +278,7 @@ def apply(packs: list[Pack], *, register_tool: Callable[[Callable], None], tool_
                 raise PackError(f"Pack {pack.name!r}: tool {name} needs a docstring")
             seen.add(name)
             functions.append(fn)
+            by_pack[pack.name].append(name)
     text = instructions_text(packs)
     # All checks passed: change the process.
     graph._JSONLD_CONTEXT.update(plan["context"])
@@ -276,7 +289,8 @@ def apply(packs: list[Pack], *, register_tool: Callable[[Callable], None], tool_
     graph._LOCAL_PREFIX_MAP.update(plan["id_prefixes"])
     for fn in functions:
         register_tool(fn)
-    return {"packs": [p.name for p in packs], "tools": [f.__name__ for f in functions], "instructions": text}
+    return {"packs": [p.name for p in packs], "tools": [f.__name__ for f in functions], "instructions": text,
+            "loaded": [{"name": p.name, "version": version_of(p.name), "tools": by_pack[p.name]} for p in packs]}
 
 
 def report() -> list[dict]:
